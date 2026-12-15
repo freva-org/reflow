@@ -5,6 +5,7 @@ from __future__ import annotations
 import abc
 import copy
 import enum
+import logging
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -12,7 +13,9 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from ..config import Config
-from .util import CommandResult, Runner, run_cmd
+from .util import CommandResult, ExecutorError, Runner, run_cmd
+
+logger = logging.getLogger(__name__)
 
 _E = TypeVar("_E", bound="Executor")
 
@@ -296,9 +299,34 @@ class Executor(abc.ABC):
     def submit(self, resources: JobResources, command: list[str]) -> str:
         """Submit a job and return its identifier."""
 
+    #: Lower-case fragments of the messages with which the backend's cancel
+    #: command says the job is already gone (finished, or unknown to the
+    #: scheduler). Cancelling such a job again is not an error.
+    cancel_gone_messages: tuple[str, ...] = ()
+
     @abc.abstractmethod
     def cancel(self, job_id: str) -> None:
-        """Cancel a submitted or running job."""
+        """Cancel a submitted or running job.
+
+        Raises
+        ------
+        ExecutorError
+            The scheduler refused, e.g. because the job belongs to another
+            user.  A job that has already ended, or that the scheduler no
+            longer knows, is not an error: cancelling is idempotent.
+
+        """
+
+    def _cancel(self, cmd: list[str]) -> None:
+        """Run the cancel command *cmd*; raise unless the job is gone."""
+        try:
+            self._run(cmd)
+        except ExecutorError as exc:
+            text = f"{exc.result.stdout}\n{exc.result.stderr}".lower()
+            if any(message in text for message in self.cancel_gone_messages):
+                logger.debug("%s: job already gone: %s", cmd[0], text.strip())
+                return
+            raise
 
     @abc.abstractmethod
     def job_state(self, job_id: str) -> str | None:
@@ -315,9 +343,16 @@ class Executor(abc.ABC):
         return None
 
     def cancel_many(self, job_ids: list[str]) -> None:
-        """Cancel several jobs; backends may batch this into one call."""
+        """Cancel several jobs, best effort; backends may batch this.
+
+        Unlike `cancel` this doesn't raise when the scheduler refuses: it
+        logs a warning and goes on with the other jobs.
+        """
         for job_id in job_ids:
-            self.cancel(job_id)
+            try:
+                self.cancel(job_id)
+            except ExecutorError as exc:
+                logger.warning("cancelling job %s failed: %s", job_id, exc)
 
     def job_states(self, job_id: str) -> JobStates:
         """Return the normalised state of every element of *job_id*.

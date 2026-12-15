@@ -143,7 +143,8 @@ class TestEveryBackend:
         """A refused command must never read as an ended job."""
         runner = Recorder(returncode=1, stderr="sudo: a password is required")
         executor = make(runner).with_prefix(SUDO)
-        executor.cancel("123")  # logged, not raised
+        with pytest.raises(ExecutorError):
+            executor.cancel("123")
         assert executor.job_status("123").status is JobStatus.UNKNOWN
         assert executor.job_states("123").overall().status is JobStatus.UNKNOWN
         with pytest.raises(ExecutorError):

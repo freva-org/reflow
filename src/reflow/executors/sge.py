@@ -52,6 +52,9 @@ class SGEExecutor(Executor):
 
     """
 
+    #: ``denied: job "123" does not exist`` (from memory: no SGE to test on).
+    cancel_gone_messages = ("does not exist",)
+
     array_index_env_var: str = "SGE_TASK_ID"
     _internal_keys: frozenset[str] = frozenset(
         {"python", "qsub", "qdel", "qstat", "mode"}
@@ -114,10 +117,7 @@ class SGEExecutor(Executor):
     def cancel(self, job_id: str) -> None:
         if job_id == "DRYRUN":
             return
-        try:
-            self._run([self.qdel, job_id])
-        except ExecutorError as exc:
-            logger.warning("qdel %s returned %d", job_id, exc.result.returncode)
+        self._cancel([self.qdel, job_id])
 
     def job_state(self, job_id: str) -> str | None:
         if job_id == "DRYRUN":

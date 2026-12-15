@@ -113,9 +113,19 @@ class TestCancel:
             _flux().cancel(",".join(ids))
         assert [len(c.args[0]) - 2 for c in run.call_args_list] == [200, 200, 50]
 
-    def test_cancel_failure_is_logged_not_raised(self) -> None:
-        with patch(RUN, side_effect=ExecutorError(_out(returncode=1))):
+    def test_cancel_raises_when_refused(self) -> None:
+        with (
+            patch(RUN, side_effect=ExecutorError(_out(returncode=1))),
+            pytest.raises(ExecutorError),
+        ):
             _flux().cancel("ƒa")
+
+    def test_cancel_many_logs_and_goes_on(self) -> None:
+        ids = [f"f{i}" for i in range(250)]
+        refused = ExecutorError(_out(returncode=1))
+        with patch(RUN, side_effect=[refused, _out()]) as run:
+            _flux().cancel_many(ids)
+        assert run.call_count == 2
 
 
 class TestJobStates:

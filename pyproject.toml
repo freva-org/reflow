@@ -155,6 +155,14 @@ commands =
     ruff check --fix {posargs:src}
     ruff format {posargs:src}
 
+[testenv:docs-spell]
+description = Spell-check docs. Usage: tox -e docs-spell [-- FILES]
+skip_install = true
+deps = codespell
+commands =
+    codespell --quiet-level=2 {posargs:docs}
+
+
 
 [testenv:docs]
 description = Build the documentation with mkdocs

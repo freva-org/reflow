@@ -44,6 +44,9 @@ class LSFExecutor(Executor):
 
     """
 
+    #: ``Job <123>: Job has already finished``, ``Job <123> is not found``.
+    cancel_gone_messages = ("already finished", "is not found")
+
     array_index_env_var: str = "LSB_JOBINDEX"
     _internal_keys: frozenset[str] = frozenset(
         {"python", "bsub", "bkill", "bjobs", "mode"}
@@ -103,10 +106,7 @@ class LSFExecutor(Executor):
     def cancel(self, job_id: str) -> None:
         if job_id == "DRYRUN":
             return
-        try:
-            self._run([self.bkill, job_id])
-        except ExecutorError as exc:
-            logger.warning("bkill %s returned %d", job_id, exc.result.returncode)
+        self._cancel([self.bkill, job_id])
 
     def job_state(self, job_id: str) -> str | None:
         if job_id == "DRYRUN":

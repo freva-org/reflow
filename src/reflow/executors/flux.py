@@ -56,6 +56,10 @@ class FluxExecutor(Executor):
 
     """
 
+    #: ``flux cancel`` of a job that has ended or that Flux doesn't know
+    #: (from memory: not tested against a real Flux).
+    cancel_gone_messages = ("inactive", "unknown job")
+
     array_index_env_var: str = "FLUX_JOB_CC"
     _internal_keys: frozenset[str] = frozenset({"python", "flux", "mode"})
     # Flux calls it "queue"; accept "partition" from Slurm users.
@@ -145,15 +149,15 @@ class FluxExecutor(Executor):
         return dict(zip(sorted(indices), ids, strict=True))
 
     def cancel(self, job_id: str) -> None:
-        self.cancel_many([job_id])
+        """Cancel one job or comma-separated group; raise if Flux refuses."""
+        for batch in _batches([job_id]):
+            self._cancel([self.flux, "cancel", *batch])
 
     def cancel_many(self, job_ids: list[str]) -> None:
-        """Cancel all given jobs (comma-separated groups included) in batches."""
-        ids = [i for jid in job_ids for i in jid.split(",") if i and i != "DRYRUN"]
-        for start in range(0, len(ids), _BATCH):
-            batch = ids[start : start + _BATCH]
+        """Cancel all given jobs (groups included) in batches, best effort."""
+        for batch in _batches(job_ids):
             try:
-                self._run([self.flux, "cancel", *batch])
+                self._cancel([self.flux, "cancel", *batch])
             except ExecutorError as exc:
                 logger.warning(
                     "flux cancel of %d job(s) returned %d",
@@ -380,3 +384,9 @@ def _index_from_name(name: str) -> int | None:
 def _ascii_id(job_id: str) -> str:
     """``ƒAbc`` and ``fAbc`` name the same job (``FLUX_F58_FORCE_ASCII``)."""
     return "f" + job_id[1:] if job_id.startswith("ƒ") else job_id
+
+
+def _batches(job_ids: list[str]) -> list[list[str]]:
+    """Split *job_ids* (comma-separated groups included) into cancel batches."""
+    ids = [i for jid in job_ids for i in jid.split(",") if i and i != "DRYRUN"]
+    return [ids[start : start + _BATCH] for start in range(0, len(ids), _BATCH)]

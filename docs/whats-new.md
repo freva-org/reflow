@@ -1,6 +1,24 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## v2612.1.0
+- **`cancel` raises when the scheduler refuses** (every backend): a
+  refused `scancel`, `qdel`, `bkill` or `flux cancel`, e.g. for another
+  user's job, raises `ExecutorError` instead of only logging a warning.
+  Cancelling a job that has already ended, or that the scheduler no
+  longer knows, stays quiet.  `cancel_many`, which the workflow engine
+  uses, is unchanged: best effort, refusals are logged.
+- **Fix: Slurm job states while accounting catches up.** `job_states`
+  trusted `sacct` alone, which lags behind the controller by a few
+  seconds: a running job could read as pending again, and a job that
+  ended before accounting recorded it read as ended without a reason.
+  Unless `sacct` says every element has ended, reflow now also asks
+  `squeue`, which wins for the elements it lists.  Finished jobs still
+  take one command.
+- Slurm's `squeue` calls (`job_states`, `job_status`) ask for
+  `--states=all`, so recently finished jobs are listed with how they
+  ended.
+
 ## v2612.0.0
 - **Run scheduler commands as someone else**: every executor takes
   `prefix=[...]` and `runner=...`, and `executor.with_prefix([...])`
