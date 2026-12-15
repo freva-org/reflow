@@ -1502,8 +1502,13 @@ run them as the user, for example with a sudo rule:</p>
   constructor (<code>prefix=[...]</code>).</li>
 <li>Absolute command paths let a sudoers rule allow exactly those
   commands; <code>-n</code> makes sudo fail instead of asking for a password.  A
-  refused command counts like any other failed one: <code>submit</code> raises
-  <code>ExecutorError</code>, <code>cancel</code> logs it, state queries answer <code>UNKNOWN</code>.</li>
+  refused command counts like any other failed one: <code>submit</code> and
+  <code>cancel</code> raise <code>ExecutorError</code>, state queries answer <code>UNKNOWN</code>.</li>
+<li><code>cancel</code> raises <code>ExecutorError</code> when the scheduler refuses, e.g. for
+  another user's job, and is quiet when the job has already ended or the
+  scheduler no longer knows it (each backend recognises its scheduler's
+  message for that).  <code>cancel_many</code>, which the workflow engine uses, is
+  best effort: it logs a refusal and goes on.</li>
 <li><code>build_submit(resources, command)</code> returns the command <code>submit</code> would
   run (without the prefix), for logging, auditing or a dry run.</li>
 <li><code>runner=</code> replaces how commands run (default <code>run_cmd</code>): any callable
