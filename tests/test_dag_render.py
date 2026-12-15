@@ -12,8 +12,7 @@ from typing import Annotated
 
 import pytest
 
-from reflow import Result, Workflow
-from reflow import _dag_render
+from reflow import Result, Workflow, _dag_render
 
 
 def _make_wf() -> Workflow:

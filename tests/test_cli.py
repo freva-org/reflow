@@ -51,7 +51,7 @@ class TestCLICommands:
         monkeypatch.setenv("REFLOW_MODE", "dry-run")
         wf = self._make_wf()
         # First submit so there's a run
-        run = wf.submit(run_dir=tmp_path / "r", x="val")
+        wf.submit(run_dir=tmp_path / "r", x="val")
 
         args = parse_args(wf, ["runs"])
         rc = run_command(wf, args)
@@ -742,7 +742,8 @@ class TestCLIDagFormats:
     @staticmethod
     def _make_wf() -> Workflow:
         """A workflow with an array task and a multi-parent node, mirroring
-        the shape of a real conversion pipeline."""
+        the shape of a real conversion pipeline.
+        """
         wf = Workflow("dagfmt")
 
         @wf.job()
@@ -887,7 +888,8 @@ class TestCLIDagFormats:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """When phart can't be imported, dag prints text to stdout and a hint
-        to stderr, still returning 0."""
+        to stderr, still returning 0.
+        """
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
