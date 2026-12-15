@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 
 from . import ElementState, Executor, JobResources, JobStates, JobStatus
-from .util import CommandResult, run_cmd
+from .util import CommandResult, Runner
+from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
 
 logger = logging.getLogger(__name__)
 
@@ -17,8 +19,14 @@ class LocalExecutor(Executor):
     array_index_env_var: str = "REFLOW_LOCAL_ARRAY_INDEX"
     _internal_keys: frozenset[str] = frozenset({"python", "mode"})
 
-    def __init__(self, capture_output: bool = False) -> None:
-        super().__init__()
+    def __init__(
+        self,
+        capture_output: bool = False,
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
+    ) -> None:
+        super().__init__(runner=runner, prefix=prefix)
         self.capture_output = capture_output
         self._procs: dict[str, CommandResult | None] = {}
 
@@ -26,12 +34,16 @@ class LocalExecutor(Executor):
         job_id = f"local-{uuid.uuid4().hex[:8]}"
         logger.info("LOCAL [%s]: %s", job_id, " ".join(command))
         try:
-            proc = run_cmd(command, check=False)
+            proc = self._run(self.build_submit(resources, command), check=False)
             self._procs[job_id] = proc
         except Exception:
             logger.exception("LOCAL [%s] failed to start", job_id)
             self._procs[job_id] = None
         return job_id
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Local jobs run *command* itself."""
+        return list(command)
 
     def cancel(self, job_id: str) -> None:
         logger.info("LOCAL cancel is a no-op for %s", job_id)

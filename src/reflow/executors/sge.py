@@ -20,10 +20,12 @@ import os
 import re
 import shlex
 import sys
+from collections.abc import Sequence
 
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStatus
-from .util import ExecutorError, run_cmd
+from .util import ExecutorError, Runner
+from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +66,15 @@ class SGEExecutor(Executor):
         qstat: str = "qstat",
         python: str = "",
         config: Config | None = None,
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
     ) -> None:
         self.mode = mode
         self.qsub = qsub
         self.qdel = qdel
         self.qstat = qstat
-        super().__init__(python=python, config=config)
+        super().__init__(python=python, config=config, runner=runner, prefix=prefix)
 
     @classmethod
     def from_environment(cls, config: Config | None = None) -> SGEExecutor:
@@ -87,12 +92,12 @@ class SGEExecutor(Executor):
         )
 
     def submit(self, resources: JobResources, command: list[str]) -> str:
-        cmd = self._build_qsub(resources, command)
+        cmd = self.build_submit(resources, command)
         if self.mode == "dry-run":
-            logger.info("DRY-RUN: %s", " ".join(cmd))
+            logger.info("DRY-RUN: %s", " ".join([*self.prefix, *cmd]))
             return "DRYRUN"
         logger.debug("qsub: %s", " ".join(cmd))
-        output = run_cmd(cmd).stdout.strip()
+        output = self._run(cmd).stdout.strip()
         # SGE qsub output varies:
         # "Your job 12345 ("name") has been submitted"
         # "Your job-array 12345.1-10:1 ("name") has been submitted"
@@ -108,7 +113,7 @@ class SGEExecutor(Executor):
         if job_id == "DRYRUN":
             return
         try:
-            run_cmd([self.qdel, job_id])
+            self._run([self.qdel, job_id])
         except ExecutorError as exc:
             logger.warning("qdel %s returned %d", job_id, exc.result.returncode)
 
@@ -116,7 +121,7 @@ class SGEExecutor(Executor):
         if job_id == "DRYRUN":
             return None
         try:
-            output = run_cmd(
+            output = self._run(
                 [self.qstat, "-j", job_id],
             ).stdout
         except ExecutorError:
@@ -147,7 +152,7 @@ class SGEExecutor(Executor):
         if job_id == "DRYRUN":
             return ElementState(JobStatus.ENDED, "dry-run")
         try:
-            output = run_cmd([self.qstat, "-j", job_id], check=False)
+            output = self._run([self.qstat, "-j", job_id], check=False)
         except OSError:
             return ElementState(JobStatus.UNKNOWN, "qstat failed")
         if output.returncode != 0:
@@ -162,7 +167,7 @@ class SGEExecutor(Executor):
     def _check_qacct(self, job_id: str) -> str | None:
         """Fall back to qacct for completed jobs."""
         try:
-            output = run_cmd(
+            output = self._run(
                 ["qacct", "-j", job_id],
             ).stdout
         except (ExecutorError, FileNotFoundError):
@@ -175,6 +180,10 @@ class SGEExecutor(Executor):
     def dependency_options(self, job_ids: list[str]) -> dict[str, str]:
         """SGE dependency: ``-hold_jid ID1,ID2``."""
         return {"hold_jid": ",".join(job_ids)}
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Return the submit command for *command*, without `prefix`."""
+        return self._build_qsub(resources, command)
 
     def _build_qsub(
         self,

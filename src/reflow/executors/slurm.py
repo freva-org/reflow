@@ -7,10 +7,12 @@ import os
 import re
 import shlex
 import sys
+from collections.abc import Sequence
 
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStates, JobStatus
-from .util import ExecutorError, run_cmd
+from .util import ExecutorError, Runner
+from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
 
 logger = logging.getLogger(__name__)
 
@@ -34,13 +36,16 @@ class SlurmExecutor(Executor):
         python: str = "",
         config: Config | None = None,
         squeue: str = "squeue",
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
     ) -> None:
         self.mode = mode
         self.sbatch = sbatch
         self.scancel = scancel
         self.sacct = sacct
         self.squeue = squeue
-        super().__init__(python=python, config=config)
+        super().__init__(python=python, config=config, runner=runner, prefix=prefix)
 
     @classmethod
     def from_environment(cls, config: Config | None = None) -> SlurmExecutor:
@@ -58,12 +63,12 @@ class SlurmExecutor(Executor):
         )
 
     def submit(self, resources: JobResources, command: list[str]) -> str:
-        cmd = self._build_sbatch(resources, command)
+        cmd = self.build_submit(resources, command)
         if self.mode == "dry-run":
-            logger.info("DRY-RUN: %s", " ".join(cmd))
+            logger.info("DRY-RUN: %s", " ".join([*self.prefix, *cmd]))
             return "DRYRUN"
         logger.debug("sbatch: %s", " ".join(cmd))
-        output = run_cmd(cmd)
+        output = self._run(cmd)
         logger.info("Submitted job %s", output.stdout)
         return output.stdout
 
@@ -71,7 +76,7 @@ class SlurmExecutor(Executor):
         if job_id == "DRYRUN":
             return
         try:
-            run_cmd([self.scancel, job_id])
+            self._run([self.scancel, job_id])
         except ExecutorError as exc:
             logger.warning("scancel %s returned %d", job_id, exc.result.returncode)
 
@@ -79,7 +84,7 @@ class SlurmExecutor(Executor):
         if job_id == "DRYRUN":
             return None
         try:
-            output = run_cmd(
+            output = self._run(
                 [
                     self.sacct,
                     "-j",
@@ -123,7 +128,7 @@ class SlurmExecutor(Executor):
 
     def _sacct_states(self, job_id: str) -> JobStates | None:
         try:
-            output = run_cmd(
+            output = self._run(
                 [
                     self.sacct,
                     "-j",
@@ -141,7 +146,7 @@ class SlurmExecutor(Executor):
 
     def _squeue_states(self, job_id: str) -> JobStates:
         try:
-            output = run_cmd(
+            output = self._run(
                 [self.squeue, "-j", job_id, "-r", "-h", "-o", "%i|%T"], check=False
             )
         except OSError:
@@ -155,6 +160,10 @@ class SlurmExecutor(Executor):
             elements=_parse_job_lines(output.stdout, job_id),
             default=ElementState(JobStatus.ENDED),
         )
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Return the submit command for *command*, without `prefix`."""
+        return self._build_sbatch(resources, command)
 
     def _build_sbatch(self, resources: JobResources, command: list[str]) -> list[str]:
         parts: list[str] = [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from typing import Protocol
 
 
 @dataclass
@@ -69,3 +70,18 @@ def run_cmd(
     if proc.returncode != 0 and check:
         raise ExecutorError(result)
     return result
+
+
+class Runner(Protocol):
+    """Run one scheduler command; how executors reach the scheduler.
+
+    [`run_cmd`][reflow.executors.util.run_cmd] is the default.  Give an
+    executor another one to run its commands elsewhere (over ssh, in a
+    container) or to record them in tests.  A runner must raise
+    [`ExecutorError`][reflow.executors.util.ExecutorError] for a non-zero
+    exit when *check* is true, and return the result otherwise.
+    """
+
+    def __call__(self, cmd: list[str], *, check: bool = True) -> CommandResult:
+        """Run *cmd* and return its result."""
+        ...

@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import abc
+import copy
 import enum
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar, cast
 
 from ..config import Config
+from .util import CommandResult, Runner, run_cmd
+
+_E = TypeVar("_E", bound="Executor")
 
 
 @dataclass(init=False)
@@ -186,6 +190,20 @@ class Executor(abc.ABC):
     backend's native vocabulary before rendering CLI flags.  This
     means ``partition`` and ``queue`` are treated as synonyms — a
     user never needs to know which scheduler is active.
+
+    Running the scheduler's commands
+    --------------------------------
+    Every scheduler command goes through `runner` (default
+    ``run_cmd``), behind `prefix`.  A
+    service that submits on behalf of users runs them as the user::
+
+        executor = SlurmExecutor(sbatch="/usr/bin/sbatch", ...)
+        as_jane = executor.with_prefix(["sudo", "-n", "-u", "jane", "--"])
+        job_id = as_jane.submit(resources, command)
+
+    `build_submit` returns the command `submit` would run, without
+    running it.  The methods are synchronous; call them in a thread
+    (``asyncio.to_thread``) from async code.
     """
 
     #: Environment variable that the scheduler sets to the array task
@@ -203,10 +221,76 @@ class Executor(abc.ABC):
     _KEY_ALIASES: dict[str, str] = {}
 
     def __init__(
-        self, mode: str = "", python: str = "", config: Config | None = None
+        self,
+        mode: str = "",
+        python: str = "",
+        config: Config | None = None,
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
     ) -> None:
         self.python = python or sys.executable
         self._config = config or Config()
+        #: Runs each scheduler command; ``None``: ``run_cmd``.
+        self.runner: Runner | None = runner
+        #: Put in front of every scheduler command, e.g.
+        #: ``("sudo", "-n", "-u", "jane", "--")``.
+        self.prefix: tuple[str, ...] = tuple(prefix)
+
+    def with_prefix(self: _E, prefix: Sequence[str]) -> _E:
+        """Return a copy that puts *prefix* in front of every command.
+
+        Cheap: nothing is detected or queried again.  The copy shares
+        the runner and configuration.
+
+        Parameters
+        ----------
+        prefix : Sequence[str]
+            For example ``["sudo", "-n", "-u", "jane", "--"]``; ``[]``
+            for none.
+
+        """
+        clone = copy.copy(self)
+        clone.prefix = tuple(prefix)
+        return clone
+
+    def _run(self, cmd: list[str], *, check: bool = True) -> CommandResult:
+        """Run a scheduler command behind `prefix`, with `runner`.
+
+        Without a runner this calls the ``run_cmd`` of the executor's own
+        module, looked up at call time, so that patching
+        ``reflow.executors.<backend>.run_cmd`` (as tests do) still works.
+        """
+        runner = self.runner
+        if runner is None:
+            module = sys.modules.get(type(self).__module__)
+            runner = cast(Runner, getattr(module, "run_cmd", run_cmd))
+        if check:  # the default: call exactly as before the runner existed
+            return runner([*self.prefix, *cmd])
+        return runner([*self.prefix, *cmd], check=False)
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Return the command `submit` runs for *command*, without running it.
+
+        The command is returned without `prefix`.  Useful to log or audit
+        a submission, or to show it in a dry run.
+
+        Parameters
+        ----------
+        resources : JobResources
+            The resources asked for.
+        command : list[str]
+            What the job runs.
+
+        Returns
+        -------
+        list[str]
+            The scheduler's submit command and its arguments.
+
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not submit through a command"
+        )
 
     @abc.abstractmethod
     def submit(self, resources: JobResources, command: list[str]) -> str:

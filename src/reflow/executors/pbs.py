@@ -11,10 +11,12 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Sequence
 
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStatus
-from .util import ExecutorError, run_cmd
+from .util import ExecutorError, Runner
+from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +25,13 @@ _ARRAY_FLAG_PBS_PRO = "-J"
 _ARRAY_FLAG_TORQUE = "-t"
 
 
-def _detect_pbs_variant(qstat: str = "qstat") -> str:
-    """Return ``"-J"`` for PBS Pro / OpenPBS or ``"-t"`` for Torque."""
+def _detect_pbs_variant(qstat: str = "qstat", run: Runner | None = None) -> str:
+    """Return ``"-J"`` for PBS Pro / OpenPBS or ``"-t"`` for Torque.
+
+    *run* runs ``qstat --version``; ``None``: this module's ``run_cmd``.
+    """
     try:
-        result = run_cmd(
-            [qstat, "--version"],
-        )
+        result = (run or run_cmd)([qstat, "--version"])
         combined = (result.stdout + " " + result.stderr).lower()
         if "pbs pro" in combined or "openpbs" in combined:
             return _ARRAY_FLAG_PBS_PRO
@@ -77,13 +80,17 @@ class PBSExecutor(Executor):
         array_flag: str | None = None,
         python: str = "",
         config: Config | None = None,
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
     ) -> None:
         self.mode = mode
         self.qsub = qsub
         self.qdel = qdel
         self.qstat = qstat
-        self.array_flag = array_flag or _detect_pbs_variant(qstat)
-        super().__init__(python=python, config=config)
+        super().__init__(python=python, config=config, runner=runner, prefix=prefix)
+        # After the base: detection goes through the runner and prefix.
+        self.array_flag = array_flag or _detect_pbs_variant(qstat, self._run)
 
     @classmethod
     def from_environment(cls, config: Config | None = None) -> PBSExecutor:
@@ -101,12 +108,12 @@ class PBSExecutor(Executor):
         )
 
     def submit(self, resources: JobResources, command: list[str]) -> str:
-        cmd = self._build_qsub(resources, command)
+        cmd = self.build_submit(resources, command)
         if self.mode == "dry-run":
-            logger.info("DRY-RUN: %s", " ".join(cmd))
+            logger.info("DRY-RUN: %s", " ".join([*self.prefix, *cmd]))
             return "DRYRUN"
         logger.debug("qsub: %s", " ".join(cmd))
-        output = run_cmd(cmd).stdout
+        output = self._run(cmd).stdout
         # qsub returns a job ID like "12345.server" — take the numeric part.
         job_id = output.split(".")[0].strip()
         logger.info("Submitted job %s", job_id)
@@ -116,7 +123,7 @@ class PBSExecutor(Executor):
         if job_id == "DRYRUN":
             return
         try:
-            run_cmd([self.qdel, job_id])
+            self._run([self.qdel, job_id])
         except ExecutorError as exc:
             logger.warning("qdel %s returned %d", job_id, exc.result.returncode)
 
@@ -124,7 +131,7 @@ class PBSExecutor(Executor):
         if job_id == "DRYRUN":
             return None
         try:
-            output = run_cmd(
+            output = self._run(
                 [self.qstat, "-f", "-x", job_id],
             ).stdout
         except (ExecutorError, FileNotFoundError):
@@ -157,7 +164,7 @@ class PBSExecutor(Executor):
         if job_id == "DRYRUN":
             return ElementState(JobStatus.ENDED, "dry-run")
         try:
-            output = run_cmd([self.qstat, "-f", job_id], check=False)
+            output = self._run([self.qstat, "-f", job_id], check=False)
         except OSError:
             return ElementState(JobStatus.UNKNOWN, "qstat failed")
         if output.returncode != 0:
@@ -173,6 +180,10 @@ class PBSExecutor(Executor):
     def dependency_options(self, job_ids: list[str]) -> dict[str, str]:
         """PBS dependency: ``-W depend=afterany:ID1:ID2``."""
         return {"depend": "afterany:" + ":".join(job_ids)}
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Return the submit command for *command*, without `prefix`."""
+        return self._build_qsub(resources, command)
 
     def _build_qsub(
         self,
