@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import multiprocessing
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -195,6 +198,114 @@ class TestConfigHelpers:
         content = path.read_text(encoding="utf-8")
         assert "[executor]" in content
         assert "# partition =" in content
+
+
+def _ensure_after_barrier(target: str, barrier: object, errors: object) -> None:
+    """Process target: wait for the others, then race to create *target*."""
+    barrier.wait()  # type: ignore[attr-defined]
+    try:
+        ensure_config_exists(target)
+        load_config(target)
+    except Exception as exc:  # noqa: BLE001 - reported to the parent
+        errors.put(repr(exc))  # type: ignore[attr-defined]
+
+
+class TestConfigConcurrentCreation:
+    """Creating the default config must be safe from several processes.
+
+    pytest-xdist workers or array jobs on a fresh account all find the
+    config missing at once; only one may create it and nobody may fail
+    or read a half-written file.
+    """
+
+    @staticmethod
+    def _created_by_another_process(
+        monkeypatch: pytest.MonkeyPatch, target: Path, content: str
+    ) -> None:
+        """Let *target* exist while reflow's existence check says it does not.
+
+        This is the state right after another process won the race.
+        """
+        target.write_text(content, encoding="utf-8")
+        real_exists = Path.exists
+
+        def exists(self: Path, *args: object, **kwargs: object) -> bool:
+            return False if self == target else real_exists(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "exists", exists)
+
+    def test_ensure_tolerates_losing_the_race(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / "config.toml"
+        self._created_by_another_process(monkeypatch, target, "# winner\n")
+        assert ensure_config_exists(target) == target
+        assert target.read_text(encoding="utf-8") == "# winner\n", (
+            "the file of the process that won must not be replaced"
+        )
+
+    def test_write_without_overwrite_never_replaces(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = tmp_path / "config.toml"
+        self._created_by_another_process(monkeypatch, target, "# winner\n")
+        with pytest.raises(FileExistsError, match="already exists"):
+            write_example_config(target, overwrite=False)
+        assert target.read_text(encoding="utf-8") == "# winner\n"
+
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_no_temporary_files_are_left(self, tmp_path: Path, overwrite: bool) -> None:
+        target = tmp_path / "config.toml"
+        if overwrite:
+            target.write_text("# old\n", encoding="utf-8")
+        write_example_config(target, overwrite=overwrite)
+        assert [p.name for p in tmp_path.iterdir()] == ["config.toml"]
+        assert "[executor]" in target.read_text(encoding="utf-8")
+
+    def test_falls_back_without_hard_links(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Filesystems without hard links still get the file, exclusively."""
+
+        def no_link(*args: object, **kwargs: object) -> None:
+            raise PermissionError("hard links not supported")
+
+        monkeypatch.setattr(os, "link", no_link)
+        target = tmp_path / "config.toml"
+        write_example_config(target)
+        assert "[executor]" in target.read_text(encoding="utf-8")
+        assert [p.name for p in tmp_path.iterdir()] == ["config.toml"]
+        with pytest.raises(FileExistsError):
+            write_example_config(target, overwrite=False)
+
+    @pytest.mark.skipif(
+        "fork" not in multiprocessing.get_all_start_methods()
+        or sys.platform == "darwin",
+        reason="needs the fork start method",
+    )
+    def test_concurrent_processes(self, tmp_path: Path) -> None:
+        ctx = multiprocessing.get_context("fork")
+        n_procs = 8
+        for attempt in range(5):
+            target = tmp_path / str(attempt) / "config.toml"
+            barrier, errors = ctx.Barrier(n_procs), ctx.Queue()
+            procs = [
+                ctx.Process(
+                    target=_ensure_after_barrier,
+                    args=(str(target), barrier, errors),
+                )
+                for _ in range(n_procs)
+            ]
+            for proc in procs:
+                proc.start()
+            for proc in procs:
+                proc.join(timeout=60)
+            assert [proc.exitcode for proc in procs] == [0] * n_procs
+            failures = []
+            while not errors.empty():
+                failures.append(errors.get())
+            assert failures == []
+            assert [p.name for p in target.parent.iterdir()] == ["config.toml"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════

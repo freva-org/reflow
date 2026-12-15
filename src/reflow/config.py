@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
@@ -183,17 +184,58 @@ def write_example_config(
     if target.exists() and not overwrite:
         raise FileExistsError(f"Config file already exists: {target}")
     try:
-        target.write_text(DEFAULT_CONFIG_TOML, encoding="utf-8")
+        _atomic_write(target, DEFAULT_CONFIG_TOML, overwrite=overwrite)
+    except FileExistsError:
+        raise FileExistsError(f"Config file already exists: {target}") from None
     except (PermissionError, IsADirectoryError):
         pass
     return target
 
 
+def _atomic_write(target: Path, text: str, *, overwrite: bool) -> None:
+    """Write ``text`` to ``target`` so readers never see a partial file.
+
+    The content goes to a temporary file in the same directory first.  With
+    ``overwrite`` it is moved into place with :func:`os.replace`; without,
+    it is hard-linked, which fails with :class:`FileExistsError` if another
+    process created ``target`` in the meantime.
+    """
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        if overwrite:
+            os.replace(tmp, target)
+            return
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
+            raise
+        except OSError:
+            # Filesystem without hard links: exclusive create is still
+            # race-free, only the brief partial-read window remains.
+            with open(target, "x", encoding="utf-8") as handle:
+                handle.write(text)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def ensure_config_exists(path: Path | str | None = None) -> Path:
-    """Create the default config file if it does not exist."""
+    """Create the default config file if it does not exist.
+
+    Safe to call from several processes at once (e.g. pytest-xdist workers
+    or array jobs on a fresh account): losing the race to create the file
+    is not an error.
+    """
     target = Path(path) if path is not None else config_path()
     if not target.exists():
-        write_example_config(target, overwrite=False)
+        try:
+            write_example_config(target, overwrite=False)
+        except FileExistsError:
+            pass
     return target
 
 

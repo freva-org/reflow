@@ -1,6 +1,17 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
+## v2612.1.1
+- **Fix: creating the default config from several processes at once.**
+  The first use of reflow writes `~/.config/reflow/config.toml`.  When
+  several processes started together on an account without it (pytest
+  workers, array jobs), all of them could find it missing; one wrote it
+  and the others failed with `FileExistsError`, or read a half-written
+  file.  The file is now written to a temporary file and linked into
+  place, so it appears complete or not at all, and losing the race to
+  create it is no longer an error.  `write_example_config(...,
+  overwrite=False)` still raises `FileExistsError` for an existing file.
+
 ## v2612.1.0
 - **`cancel` raises when the scheduler refuses** (every backend): a
   refused `scancel`, `qdel`, `bkill` or `flux cancel`, e.g. for another
