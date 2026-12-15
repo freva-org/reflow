@@ -8,7 +8,9 @@ from collections.abc import Sequence
 
 from . import ElementState, Executor, JobResources, JobStates, JobStatus
 from .util import CommandResult, Runner
-from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
+
+# Executor._run looks run_cmd up in this module, so tests can patch it.
+from .util import run_cmd as run_cmd  # noqa: F401
 
 logger = logging.getLogger(__name__)
 

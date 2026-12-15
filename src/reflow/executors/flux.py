@@ -26,7 +26,9 @@ from typing import Any
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStates, JobStatus, summarise
 from .util import ExecutorError, Runner
-from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
+
+# Executor._run looks run_cmd up in this module, so tests can patch it.
+from .util import run_cmd as run_cmd  # noqa: F401
 
 #: A Flux job id as printed by ``flux submit``: F58 (``ƒ…`` or, with
 #: ``FLUX_F58_FORCE_ASCII``, ``f…``), or decimal.

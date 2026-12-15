@@ -25,7 +25,9 @@ from collections.abc import Sequence
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStatus
 from .util import ExecutorError, Runner
-from .util import run_cmd as run_cmd  # looked up by Executor._run; tests patch it
+
+# Executor._run looks run_cmd up in this module, so tests can patch it.
+from .util import run_cmd as run_cmd  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
