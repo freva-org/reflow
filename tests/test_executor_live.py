@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from reflow.executors import JobResources
 from reflow.executors.flux import FluxExecutor
 from reflow.executors.lsf import LSFExecutor
@@ -50,14 +52,15 @@ class TestSlurmLive:
         assert "scancel" in cmd
         assert "12345" in cmd
 
-    def test_cancel_logs_warning_on_error(self) -> None:
+    def test_cancel_raises_when_refused(self) -> None:
         exc = SlurmExecutor(mode="sbatch")
         err_result = _fail("no such job")
         with patch(
             "reflow.executors.slurm.run_cmd",
             side_effect=ExecutorError(err_result),
         ):
-            exc.cancel("99999")  # must not raise
+            with pytest.raises(ExecutorError):
+                exc.cancel("99999")
 
     def test_job_state_running(self) -> None:
         exc = SlurmExecutor(mode="sbatch")
@@ -102,13 +105,14 @@ class TestPBSLive:
         assert "qdel" in cmd
         assert "12345" in cmd
 
-    def test_cancel_logs_warning_on_error(self) -> None:
+    def test_cancel_raises_when_refused(self) -> None:
         exc = PBSExecutor(mode="qsub", array_flag="-J")
         with patch(
             "reflow.executors.pbs.run_cmd",
             side_effect=ExecutorError(_fail()),
         ):
-            exc.cancel("99999")  # must not raise
+            with pytest.raises(ExecutorError):
+                exc.cancel("99999")
 
     def test_job_state_running(self) -> None:
         exc = PBSExecutor(mode="qsub", array_flag="-J")
@@ -231,13 +235,14 @@ class TestLSFLive:
         assert "bkill" in cmd
         assert "67890" in cmd
 
-    def test_cancel_logs_warning_on_error(self) -> None:
+    def test_cancel_raises_when_refused(self) -> None:
         exc = LSFExecutor(mode="bsub")
         with patch(
             "reflow.executors.lsf.run_cmd",
             side_effect=ExecutorError(_fail()),
         ):
-            exc.cancel("99999")  # must not raise
+            with pytest.raises(ExecutorError):
+                exc.cancel("99999")
 
     def test_job_state_running(self) -> None:
         exc = LSFExecutor(mode="bsub")
@@ -320,13 +325,14 @@ class TestSGELive:
         assert "qdel" in cmd
         assert "54321" in cmd
 
-    def test_cancel_logs_warning_on_error(self) -> None:
+    def test_cancel_raises_when_refused(self) -> None:
         exc = SGEExecutor(mode="qsub")
         with patch(
             "reflow.executors.sge.run_cmd",
             side_effect=ExecutorError(_fail()),
         ):
-            exc.cancel("99999")  # must not raise
+            with pytest.raises(ExecutorError):
+                exc.cancel("99999")
 
     def test_job_state_running(self) -> None:
         exc = SGEExecutor(mode="qsub")
@@ -455,13 +461,14 @@ class TestFluxLive:
         assert "cancel" in cmd
         assert "f123abc456" in cmd
 
-    def test_cancel_logs_warning_on_error(self) -> None:
+    def test_cancel_raises_when_refused(self) -> None:
         exc = FluxExecutor(mode="flux")
         with patch(
             "reflow.executors.flux.run_cmd",
             side_effect=ExecutorError(_fail()),
         ):
-            exc.cancel("f123")  # must not raise
+            with pytest.raises(ExecutorError):
+                exc.cancel("f123")
 
     def test_job_state_running(self) -> None:
         exc = FluxExecutor(mode="flux")

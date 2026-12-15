@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 class SlurmExecutor(Executor):
     """Submit, cancel, and query Slurm jobs."""
 
+    #: Older Slurm versions fail where newer ones exit 0 and say nothing.
+    cancel_gone_messages = ("invalid job id", "already completing or completed")
+
     array_index_env_var: str = "SLURM_ARRAY_TASK_ID"
     _internal_keys: frozenset[str] = frozenset(
         {"python", "sbatch", "sacct", "scancel", "squeue", "mode"}
@@ -77,10 +80,7 @@ class SlurmExecutor(Executor):
     def cancel(self, job_id: str) -> None:
         if job_id == "DRYRUN":
             return
-        try:
-            self._run([self.scancel, job_id])
-        except ExecutorError as exc:
-            logger.warning("scancel %s returned %d", job_id, exc.result.returncode)
+        self._cancel([self.scancel, job_id])
 
     def job_state(self, job_id: str) -> str | None:
         if job_id == "DRYRUN":
@@ -102,27 +102,40 @@ class SlurmExecutor(Executor):
         return lines[0] if lines else None
 
     def job_states(self, job_id: str) -> JobStates:
-        """Per-element states from ``sacct``, falling back to ``squeue``.
+        """Per-element states from ``sacct`` and the controller (``squeue``).
 
         ``sacct`` lists every element, including pending ranges such as
-        ``123_[4-9%2]``, and says how finished ones ended.  Where
-        accounting is unavailable or has not caught up, ``squeue`` lists
-        the live elements; anything it does not list has ended (without
-        a known reason).
+        ``123_[4-9%2]``, and says how finished ones ended.  But accounting
+        lags behind the controller by a few seconds: it may not know a job
+        yet, or still call a running job pending.  So unless ``sacct``
+        says every element has ended (which is final), ``squeue`` is asked
+        too, and wins for every element it lists: it lists queued and
+        running elements, and recently finished ones (``MinJobAge``) with
+        how they ended.  Without accounting, ``squeue`` alone answers;
+        anything it doesn't list has ended long ago (reason unknown).
         """
         if job_id == "DRYRUN":
             return JobStates()
         base = job_id.split(";", 1)[0].strip()
-        states = self._sacct_states(base)
-        if states is not None:
-            return states
-        return self._squeue_states(base)
+        accounted = self._sacct_states(base)
+        if accounted is None:
+            return self._squeue_states(base)
+        if all(
+            state.status is JobStatus.ENDED for state in accounted.elements.values()
+        ):
+            return accounted
+        live = self._squeue_states(base)
+        return JobStates(
+            elements={**accounted.elements, **live.elements},
+            default=accounted.default,
+        )
 
     def job_status(self, job_id: str) -> ElementState:
         """Ask ``squeue`` whether any element of *job_id* is still queued.
 
-        ``squeue`` only lists live jobs, so a job it does not list (or
-        calls an invalid job id) has ended.  No accounting needed.
+        ``squeue --states=all`` lists live jobs and recently finished ones
+        (with how they ended); a job it does not list (or calls an invalid
+        job id) has ended.  No accounting needed.
         """
         if job_id == "DRYRUN":
             return ElementState(JobStatus.ENDED, "dry-run")
@@ -149,7 +162,8 @@ class SlurmExecutor(Executor):
     def _squeue_states(self, job_id: str) -> JobStates:
         try:
             output = self._run(
-                [self.squeue, "-j", job_id, "-r", "-h", "-o", "%i|%T"], check=False
+                [self.squeue, "-j", job_id, "-r", "-h", "--states=all", "-o", "%i|%T"],
+                check=False,
             )
         except OSError:
             return JobStates()

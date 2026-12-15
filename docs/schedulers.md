@@ -183,8 +183,13 @@ as_jane.cancel(job_id)   # runs: sudo -n -u jane -- /usr/bin/scancel <id>
   constructor (`prefix=[...]`).
 - Absolute command paths let a sudoers rule allow exactly those
   commands; `-n` makes sudo fail instead of asking for a password.  A
-  refused command counts like any other failed one: `submit` raises
-  `ExecutorError`, `cancel` logs it, state queries answer `UNKNOWN`.
+  refused command counts like any other failed one: `submit` and
+  `cancel` raise `ExecutorError`, state queries answer `UNKNOWN`.
+- `cancel` raises `ExecutorError` when the scheduler refuses, e.g. for
+  another user's job, and is quiet when the job has already ended or the
+  scheduler no longer knows it (each backend recognises its scheduler's
+  message for that).  `cancel_many`, which the workflow engine uses, is
+  best effort: it logs a refusal and goes on.
 - `build_submit(resources, command)` returns the command `submit` would
   run (without the prefix), for logging, auditing or a dry run.
 - `runner=` replaces how commands run (default `run_cmd`): any callable

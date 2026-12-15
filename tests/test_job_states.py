@@ -88,8 +88,9 @@ class TestSlurmJobStates:
         out = _result("123_0|COMPLETED\n123_1|RUNNING")
         with patch("reflow.executors.slurm.run_cmd", return_value=out) as run:
             states = exc.job_states("123")
-        assert run.call_args[0][0][0] == "sacct"
-        assert "--allocations" in run.call_args[0][0]
+        sacct = run.call_args_list[0].args[0]
+        assert sacct[0] == "sacct"
+        assert "--allocations" in sacct
         assert states.get(0).reason == "COMPLETED"
         assert states.get(1).active
         assert states.get(7).status is JobStatus.UNKNOWN  # not listed by sacct
@@ -143,6 +144,57 @@ class TestSlurmJobStates:
 
     def test_dry_run_is_unknown(self) -> None:
         assert SlurmExecutor(mode="dry-run").job_states("DRYRUN") == JobStates()
+
+
+class TestSlurmAccountingLag:
+    """``sacct`` lags behind the controller; ``squeue`` wins where it lists."""
+
+    RUN = "reflow.executors.slurm.run_cmd"
+
+    def test_ended_in_sacct_is_final(self) -> None:
+        exc = SlurmExecutor(mode="sbatch")
+        with patch(self.RUN, return_value=_result("123|COMPLETED")) as run:
+            assert exc.job_states("123").get(None).reason == "COMPLETED"
+        assert run.call_count == 1  # no need to ask the controller
+
+    def test_running_job_never_reads_as_pending(self) -> None:
+        exc = SlurmExecutor(mode="sbatch")
+        calls = [_result("123|PENDING"), _result("123|RUNNING")]
+        with patch(self.RUN, side_effect=calls):
+            assert exc.job_states("123").get(None).status is JobStatus.RUNNING
+
+    def test_finished_job_has_its_reason_before_sacct_does(self) -> None:
+        exc = SlurmExecutor(mode="sbatch")
+        calls = [_result("123|RUNNING"), _result("123|FAILED")]
+        with patch(self.RUN, side_effect=calls):
+            assert exc.job_states("123").get(None) == ElementState(
+                JobStatus.ENDED, "FAILED"
+            )
+
+    def test_job_unknown_to_sacct_yet(self) -> None:
+        exc = SlurmExecutor(mode="sbatch")
+        calls = [_result(""), _result("123|COMPLETED")]
+        with patch(self.RUN, side_effect=calls) as run:
+            assert exc.job_states("123").get(None).reason == "COMPLETED"
+        assert "--states=all" in run.call_args.args[0]
+
+    def test_array_elements_merge(self) -> None:
+        exc = SlurmExecutor(mode="sbatch")
+        calls = [
+            _result("123_0|COMPLETED\n123_[1-2]|PENDING"),
+            _result("123_1|RUNNING\n123_2|PENDING"),
+        ]
+        with patch(self.RUN, side_effect=calls):
+            states = exc.job_states("123")
+        assert states.get(0).reason == "COMPLETED"  # only sacct still has it
+        assert states.get(1).status is JobStatus.RUNNING
+        assert states.get(2).status is JobStatus.QUEUED
+
+    def test_controller_unreachable_keeps_sacct(self) -> None:
+        exc = SlurmExecutor(mode="sbatch")
+        calls = [_result("123|RUNNING"), _result(stderr="Unable to contact", code=1)]
+        with patch(self.RUN, side_effect=calls):
+            assert exc.job_states("123").get(None).status is JobStatus.RUNNING
 
 
 class TestOtherBackends:
