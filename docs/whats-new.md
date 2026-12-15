@@ -1,7 +1,19 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
-## v2610.0.0
+## v2612.0.0
+- **Run scheduler commands as someone else**: every executor takes
+  `prefix=[...]` and `runner=...`, and `executor.with_prefix([...])`
+  returns a copy that puts the prefix in front of every scheduler command
+  (submit, cancel, every state query, PBS's variant detection), e.g.
+  `["sudo", "-n", "-u", "jane", "--"]` for a service that submits on
+  behalf of users.  `runner` replaces how commands run (default
+  `run_cmd`).  See *Running scheduler commands for someone else*.
+- New `Executor.build_submit(resources, command)`: the command `submit`
+  runs, without running it.
+- Dry runs log the command with its prefix.
+- Unchanged without `prefix` and `runner`; patching
+  `reflow.executors.<backend>.run_cmd` still works.
 - **One active run per target**: `Workflow(..., exclusive=["target"])`
   refuses a new run while another active run (of any workflow using the
   same store) holds the same target.  Claims are released when a run

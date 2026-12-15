@@ -352,7 +352,6 @@ def test_cli_reports_conflict_with_exit_code_2(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from reflow.cli import parse_args, run_command
-
     from reflow.executors import Executor
 
     monkeypatch.setenv("REFLOW_MODE", "dry-run")

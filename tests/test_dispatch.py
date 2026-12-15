@@ -11,7 +11,7 @@ from typing import Annotated
 
 import pytest
 
-from reflow import Config, Param, Result, RunDir, Workflow
+from reflow import Config, Param, Result, Workflow
 from reflow._types import TaskState
 from reflow.executors.local import LocalExecutor
 from reflow.stores.sqlite import SqliteStore
@@ -467,7 +467,7 @@ class TestDispatchArray:
                 "r1", "process", 0, TaskState.SUCCESS, {"item": "a"}
             )
             st.update_task_success(iid0, "A")
-            iid1 = st.insert_task_instance(
+            st.insert_task_instance(
                 "r1", "process", 1, TaskState.RETRYING, {"item": "b"}
             )
 
@@ -508,7 +508,7 @@ class TestDispatchArray:
 
         with _store(tmp_path) as st:
             st.insert_run("r1", "wf", "u", {})
-            iid = st.insert_task_instance("r1", "step", None, TaskState.CANCELLED, {})
+            st.insert_task_instance("r1", "step", None, TaskState.CANCELLED, {})
             wf._maybe_finalise_run("r1", st)
             # Cancelled is not "all ok" and not FAILED, status stays unchanged
             status = st.get_run("r1")["status"]
@@ -893,7 +893,6 @@ class TestDispatchArrayFanItems:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """All-from-cache: call_count stays at 2 on second run."""
-        import logging
         wf = Workflow("wf", config=Config({"executor": {"mode": "dry-run"}}))
         call_count = {"n": 0}
 

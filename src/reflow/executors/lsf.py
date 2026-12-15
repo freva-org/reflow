@@ -12,10 +12,14 @@ import os
 import re
 import shlex
 import sys
+from collections.abc import Sequence
 
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStatus, summarise
-from .util import ExecutorError, run_cmd
+from .util import ExecutorError, Runner
+
+# Executor._run looks run_cmd up in this module, so tests can patch it.
+from .util import run_cmd as run_cmd  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -55,12 +59,15 @@ class LSFExecutor(Executor):
         bjobs: str = "bjobs",
         python: str = "",
         config: Config | None = None,
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
     ) -> None:
         self.mode = mode
         self.bsub = bsub
         self.bkill = bkill
         self.bjobs = bjobs
-        super().__init__(python=python, config=config)
+        super().__init__(python=python, config=config, runner=runner, prefix=prefix)
 
     @classmethod
     def from_environment(cls, config: Config | None = None) -> LSFExecutor:
@@ -78,12 +85,12 @@ class LSFExecutor(Executor):
         )
 
     def submit(self, resources: JobResources, command: list[str]) -> str:
-        cmd = self._build_bsub(resources, command)
+        cmd = self.build_submit(resources, command)
         if self.mode == "dry-run":
-            logger.info("DRY-RUN: %s", " ".join(cmd))
+            logger.info("DRY-RUN: %s", " ".join([*self.prefix, *cmd]))
             return "DRYRUN"
         logger.debug("bsub: %s", " ".join(cmd))
-        output: str = run_cmd(cmd).stdout
+        output: str = self._run(cmd).stdout
         # bsub output: "Job <12345> is submitted to queue <normal>."
         m = re.search(r"<(\d+)>", output)
         if m is None:
@@ -97,7 +104,7 @@ class LSFExecutor(Executor):
         if job_id == "DRYRUN":
             return
         try:
-            run_cmd([self.bkill, job_id])
+            self._run([self.bkill, job_id])
         except ExecutorError as exc:
             logger.warning("bkill %s returned %d", job_id, exc.result.returncode)
 
@@ -105,7 +112,7 @@ class LSFExecutor(Executor):
         if job_id == "DRYRUN":
             return None
         try:
-            output = run_cmd(
+            output = self._run(
                 [self.bjobs, "-noheader", "-o", "stat", job_id],
             ).stdout
         except (ExecutorError, FileNotFoundError):
@@ -135,7 +142,7 @@ class LSFExecutor(Executor):
         if job_id == "DRYRUN":
             return ElementState(JobStatus.ENDED, "dry-run")
         try:
-            output = run_cmd(
+            output = self._run(
                 [self.bjobs, "-noheader", "-o", "stat", job_id], check=False
             )
         except OSError:
@@ -153,6 +160,10 @@ class LSFExecutor(Executor):
         """LSF dependency: ``-w "ended(ID1) && ended(ID2)"``."""
         expr = " && ".join(f"ended({jid})" for jid in job_ids)
         return {"dependency_expr": expr}
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Return the submit command for *command*, without `prefix`."""
+        return self._build_bsub(resources, command)
 
     def _build_bsub(
         self,

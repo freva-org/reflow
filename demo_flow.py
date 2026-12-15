@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Demo workflow for CLI usage.
+r"""Demo workflow for CLI usage.
 
 Run::
 

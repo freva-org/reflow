@@ -157,6 +157,48 @@ if the command itself failed (scheduler down, command missing).
 reflow treats `UNKNOWN` as "may still be running" and never acts on
 it.
 
+## Running scheduler commands for someone else
+
+Every scheduler command an executor runs (submit, cancel, every state
+query, PBS's `qstat --version`) goes through one *runner*, behind an
+optional *prefix*.  A service that submits on behalf of users can so
+run them as the user, for example with a sudo rule:
+
+```python
+from reflow.executors.slurm import SlurmExecutor
+
+executor = SlurmExecutor(
+    sbatch="/usr/bin/sbatch",
+    scancel="/usr/bin/scancel",
+    squeue="/usr/bin/squeue",
+    sacct="/usr/bin/sacct",
+)
+as_jane = executor.with_prefix(["sudo", "-n", "-u", "jane", "--"])
+job_id = as_jane.submit(resources, ["/sw/bin/plugin-runner", "--run", "42"])
+as_jane.cancel(job_id)   # runs: sudo -n -u jane -- /usr/bin/scancel <id>
+```
+
+- `with_prefix` returns a cheap copy; nothing is queried again (PBS keeps
+  its detected variant).  The prefix can also be given to the
+  constructor (`prefix=[...]`).
+- Absolute command paths let a sudoers rule allow exactly those
+  commands; `-n` makes sudo fail instead of asking for a password.  A
+  refused command counts like any other failed one: `submit` raises
+  `ExecutorError`, `cancel` logs it, state queries answer `UNKNOWN`.
+- `build_submit(resources, command)` returns the command `submit` would
+  run (without the prefix), for logging, auditing or a dry run.
+- `runner=` replaces how commands run (default `run_cmd`): any callable
+  `runner(cmd, *, check=True) -> CommandResult` that raises
+  `ExecutorError` on a non-zero exit when `check` is true, for example
+  one that runs commands over ssh, or records them in tests.
+
+The executor methods are synchronous.  From async code, call them in a
+thread:
+
+```python
+job_id = await asyncio.to_thread(as_jane.submit, resources, command)
+```
+
 ## Array index resolution
 
 Inside a running array job, each scheduler sets a different

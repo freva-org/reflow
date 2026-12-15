@@ -147,6 +147,15 @@ description = "Static type checking."
 deps = mypy
 commands = python3 -m mypy --install-types --non-interactive src/reflow
 
+[testenv:format]
+description = "Apply ruff fixes and formatting. Usage: tox -e format [-- FILES]"
+skip_install = true
+deps = ruff
+commands =
+    ruff check --fix {posargs:src}
+    ruff format {posargs:src}
+
+
 [testenv:docs]
 description = Build the documentation with mkdocs
 deps = codespell

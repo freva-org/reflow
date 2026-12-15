@@ -20,11 +20,15 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Sequence
 from typing import Any
 
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStates, JobStatus, summarise
-from .util import ExecutorError, run_cmd
+from .util import ExecutorError, Runner
+
+# Executor._run looks run_cmd up in this module, so tests can patch it.
+from .util import run_cmd as run_cmd  # noqa: F401
 
 #: A Flux job id as printed by ``flux submit``: F58 (``ƒ…`` or, with
 #: ``FLUX_F58_FORCE_ASCII``, ``f…``), or decimal.
@@ -63,10 +67,13 @@ class FluxExecutor(Executor):
         flux: str = "flux",
         python: str = "",
         config: Config | None = None,
+        *,
+        runner: Runner | None = None,
+        prefix: Sequence[str] = (),
     ) -> None:
         self.mode = mode
         self.flux = flux
-        super().__init__(python=python, config=config)
+        super().__init__(python=python, config=config, runner=runner, prefix=prefix)
 
     @classmethod
     def from_environment(cls, config: Config | None = None) -> FluxExecutor:
@@ -82,12 +89,12 @@ class FluxExecutor(Executor):
         )
 
     def submit(self, resources: JobResources, command: list[str]) -> str:
-        cmd = self._build_submit(resources, command)
+        cmd = self.build_submit(resources, command)
         if self.mode == "dry-run":
-            logger.info("DRY-RUN: %s", " ".join(cmd))
+            logger.info("DRY-RUN: %s", " ".join([*self.prefix, *cmd]))
             return "DRYRUN"
         logger.debug("flux submit: %s", " ".join(cmd[:12]))
-        output = run_cmd(cmd).stdout
+        output = self._run(cmd).stdout
         ids = [ln.strip() for ln in output.splitlines() if _JOB_ID.match(ln.strip())]
         if not ids:
             # Unexpected output: keep the old behaviour (last line).
@@ -105,7 +112,7 @@ class FluxExecutor(Executor):
     def _order_by_index(self, ids: list[str], resources: JobResources) -> list[str]:
         """Sort element ids by array index, read from their ``.{cc}`` names."""
         try:
-            listing = run_cmd(
+            listing = self._run(
                 [self.flux, "jobs", "-a", "--no-header", "-o", "{id.f58} {name}", *ids]
             ).stdout
         except (ExecutorError, OSError):
@@ -146,7 +153,7 @@ class FluxExecutor(Executor):
         for start in range(0, len(ids), _BATCH):
             batch = ids[start : start + _BATCH]
             try:
-                run_cmd([self.flux, "cancel", *batch])
+                self._run([self.flux, "cancel", *batch])
             except ExecutorError as exc:
                 logger.warning(
                     "flux cancel of %d job(s) returned %d",
@@ -168,7 +175,7 @@ class FluxExecutor(Executor):
         for start in range(0, len(ids), _BATCH):
             batch = ids[start : start + _BATCH]
             try:
-                output = run_cmd(
+                output = self._run(
                     [
                         self.flux,
                         "jobs",
@@ -197,7 +204,7 @@ class FluxExecutor(Executor):
         if job_id == "DRYRUN":
             return None
         try:
-            output = run_cmd(
+            output = self._run(
                 [
                     self.flux,
                     "jobs",
@@ -236,7 +243,7 @@ class FluxExecutor(Executor):
         for start in range(0, len(ids), _BATCH):
             batch = ids[start : start + _BATCH]
             try:
-                output = run_cmd(
+                output = self._run(
                     [
                         self.flux,
                         "jobs",
@@ -288,6 +295,10 @@ class FluxExecutor(Executor):
         """
         ids = [i for jid in job_ids for i in jid.split(",") if i]
         return {"dependency": [f"afterany:{i}" for i in ids]}
+
+    def build_submit(self, resources: JobResources, command: list[str]) -> list[str]:
+        """Return the submit command for *command*, without `prefix`."""
+        return self._build_submit(resources, command)
 
     def _build_submit(
         self,

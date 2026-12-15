@@ -197,7 +197,7 @@ class TestWorkflowCancelRetryStatus:
         st.init()
         run_id = "w-cr-001"
         st.insert_run(run_id, "w", "u", {})
-        iid = st.insert_task_instance(
+        st.insert_task_instance(
             run_id,
             "task",
             None,
@@ -297,7 +297,7 @@ class TestDispatchIntegration:
         st.init()
         run_id = "test-final-ok"
         st.insert_run(run_id, "f", "u", {})
-        iid = st.insert_task_instance(run_id, "a", None, TaskState.SUCCESS, {})
+        st.insert_task_instance(run_id, "a", None, TaskState.SUCCESS, {})
 
         wf._maybe_finalise_run(run_id, st)
         run = st.get_run(run_id)
@@ -357,7 +357,7 @@ class TestRunCancelRetry:
         st.init()
         run_id = "w-cancel-001"
         st.insert_run(run_id, "w", "u", {})
-        iid = st.insert_task_instance(
+        st.insert_task_instance(
             run_id,
             "task",
             None,
@@ -392,7 +392,7 @@ class TestRunCancelRetry:
         run_id = "w-retry-001"
         st.insert_run(run_id, "w", "u", {"val": "hi", "run_dir": str(tmp_path)})
         st.insert_task_spec(run_id, "task", False, {}, [])
-        iid = st.insert_task_instance(
+        st.insert_task_instance(
             run_id,
             "task",
             None,
@@ -621,7 +621,7 @@ class TestWorkerMixin:
 
     def test_worker_success(self, tmp_path: Path) -> None:
         wf, st, run_id = self._setup(tmp_path)
-        iid = st.insert_task_instance(
+        st.insert_task_instance(
             run_id,
             "task_ok",
             None,
@@ -641,7 +641,7 @@ class TestWorkerMixin:
 
     def test_worker_failure(self, tmp_path: Path) -> None:
         wf, st, run_id = self._setup(tmp_path)
-        iid = st.insert_task_instance(
+        st.insert_task_instance(
             run_id,
             "task_fail",
             None,
@@ -855,7 +855,7 @@ class TestWorkerUpdateRunningFailure:
         st.init()
         run_id = "w-upd-001"
         st.insert_run(run_id, "w", "u", {"val": "hi", "run_dir": str(tmp_path)})
-        iid = st.insert_task_instance(
+        st.insert_task_instance(
             run_id, "task", None, TaskState.PENDING, {}
         )
         st.update_task_submitted(run_id, "task", "j1")

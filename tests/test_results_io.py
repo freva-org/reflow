@@ -409,7 +409,6 @@ class TestIngestResults:
         )
 
         import pathlib
-        original_unlink = pathlib.Path.unlink
 
         def _fail_unlink(self: pathlib.Path, missing_ok: bool = False) -> None:
             raise OSError("simulated permission error")
