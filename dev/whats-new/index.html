@@ -921,6 +921,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#v261211" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        v2612.1.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#v261210" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1035,6 +1046,18 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <p>All notable changes to this project will be documented in this file.</p>
+<h2 id="v261211">v2612.1.1<a class="headerlink" href="#v261211" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Fix: creating the default config from several processes at once.</strong>
+  The first use of reflow writes <code>~/.config/reflow/config.toml</code>.  When
+  several processes started together on an account without it (pytest
+  workers, array jobs), all of them could find it missing; one wrote it
+  and the others failed with <code>FileExistsError</code>, or read a half-written
+  file.  The file is now written to a temporary file and linked into
+  place, so it appears complete or not at all, and losing the race to
+  create it is no longer an error.  <code>write_example_config(...,
+  overwrite=False)</code> still raises <code>FileExistsError</code> for an existing file.</li>
+</ul>
 <h2 id="v261210">v2612.1.0<a class="headerlink" href="#v261210" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>cancel</code> raises when the scheduler refuses</strong> (every backend): a
