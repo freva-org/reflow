@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -2883,7 +2883,7 @@ cache directory.</p>
             <td>
               <div class="doc-md-description">
                 <p>Workload-manager executor.  <code>"local"</code> is a shorthand
-for <a class="autorefs autorefs-internal" title="              reflow.executors.local.LocalExecutor(capture_output=False)" href="../executors/#reflow.executors.local.LocalExecutor"><code>reflow.LocalExecutor</code></a>.</p>
+for <a class="autorefs autorefs-internal" title="              reflow.executors.local.LocalExecutor(capture_output=False, *, runner=None, prefix=())" href="../executors/#reflow.executors.local.LocalExecutor"><code>reflow.LocalExecutor</code></a>.</p>
               </div>
             </td>
             <td>
@@ -3313,7 +3313,7 @@ verification runs automatically during retry.</p>
                 <code>executor</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
+                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None, *, runner=None, prefix=()) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -3525,7 +3525,7 @@ asked via <code>Executor.job_status</code>.</p>
                 <code>executor</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
+                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None, *, runner=None, prefix=()) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -4316,7 +4316,7 @@ form and dispatch logic.</p>
                 <code>executor</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
+                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None, *, runner=None, prefix=()) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -4380,7 +4380,10 @@ form and dispatch logic.</p>
 <span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-163">163</a></span>
 <span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-164">164</a></span>
 <span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-165">165</a></span>
-<span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-166">166</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="reflow.run.Run.cancel--source--__codelineno-0-142" name="reflow.run.Run.cancel--source--__codelineno-0-142"></a><span class="k">def</span><span class="w"> </span><span class="nf">cancel</span><span class="p">(</span>
+<span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#reflow.run.Run.cancel--source--__codelineno-0-169">169</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="reflow.run.Run.cancel--source--__codelineno-0-142" name="reflow.run.Run.cancel--source--__codelineno-0-142"></a><span class="k">def</span><span class="w"> </span><span class="nf">cancel</span><span class="p">(</span>
 <a id="reflow.run.Run.cancel--source--__codelineno-0-143" name="reflow.run.Run.cancel--source--__codelineno-0-143"></a>    <span class="bp">self</span><span class="p">,</span>
 <a id="reflow.run.Run.cancel--source--__codelineno-0-144" name="reflow.run.Run.cancel--source--__codelineno-0-144"></a>    <span class="n">task</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <a id="reflow.run.Run.cancel--source--__codelineno-0-145" name="reflow.run.Run.cancel--source--__codelineno-0-145"></a>    <span class="n">executor</span><span class="p">:</span> <span class="n">Executor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -4401,10 +4404,13 @@ form and dispatch logic.</p>
 <a id="reflow.run.Run.cancel--source--__codelineno-0-160" name="reflow.run.Run.cancel--source--__codelineno-0-160"></a>
 <a id="reflow.run.Run.cancel--source--__codelineno-0-161" name="reflow.run.Run.cancel--source--__codelineno-0-161"></a><span class="sd">    """</span>
 <a id="reflow.run.Run.cancel--source--__codelineno-0-162" name="reflow.run.Run.cancel--source--__codelineno-0-162"></a>    <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">workflow</span><span class="o">.</span><span class="n">cancel_run</span><span class="p">(</span>
-<a id="reflow.run.Run.cancel--source--__codelineno-0-163" name="reflow.run.Run.cancel--source--__codelineno-0-163"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">store</span><span class="p">,</span> <span class="n">task_name</span><span class="o">=</span><span class="n">task</span><span class="p">,</span> <span class="n">executor</span><span class="o">=</span><span class="n">executor</span><span class="p">,</span>
-<a id="reflow.run.Run.cancel--source--__codelineno-0-164" name="reflow.run.Run.cancel--source--__codelineno-0-164"></a>    <span class="p">)</span>
-<a id="reflow.run.Run.cancel--source--__codelineno-0-165" name="reflow.run.Run.cancel--source--__codelineno-0-165"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cancelled </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> task instance(s)."</span><span class="p">)</span>
-<a id="reflow.run.Run.cancel--source--__codelineno-0-166" name="reflow.run.Run.cancel--source--__codelineno-0-166"></a>    <span class="k">return</span> <span class="n">n</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-163" name="reflow.run.Run.cancel--source--__codelineno-0-163"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-164" name="reflow.run.Run.cancel--source--__codelineno-0-164"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">store</span><span class="p">,</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-165" name="reflow.run.Run.cancel--source--__codelineno-0-165"></a>        <span class="n">task_name</span><span class="o">=</span><span class="n">task</span><span class="p">,</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-166" name="reflow.run.Run.cancel--source--__codelineno-0-166"></a>        <span class="n">executor</span><span class="o">=</span><span class="n">executor</span><span class="p">,</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-167" name="reflow.run.Run.cancel--source--__codelineno-0-167"></a>    <span class="p">)</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-168" name="reflow.run.Run.cancel--source--__codelineno-0-168"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cancelled </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> task instance(s)."</span><span class="p">)</span>
+<a id="reflow.run.Run.cancel--source--__codelineno-0-169" name="reflow.run.Run.cancel--source--__codelineno-0-169"></a>    <span class="k">return</span> <span class="n">n</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4461,7 +4467,7 @@ and trust the Merkle identity.</p>
                 <code>executor</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
+                  <code><a class="autorefs autorefs-internal" title="              reflow.executors.Executor(mode='', python='', config=None, *, runner=None, prefix=()) (reflow.executors.Executor)" href="../executors/#reflow.executors.Executor">Executor</a> or None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -4517,10 +4523,7 @@ and trust the Merkle identity.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/reflow/run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-168">168</a></span>
-<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-169">169</a></span>
-<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-170">170</a></span>
-<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-171">171</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-171">171</a></span>
 <span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-172">172</a></span>
 <span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-173">173</a></span>
 <span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-174">174</a></span>
@@ -4550,40 +4553,51 @@ and trust the Merkle identity.</p>
 <span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-198">198</a></span>
 <span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-199">199</a></span>
 <span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-200">200</a></span>
-<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-201">201</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="reflow.run.Run.retry--source--__codelineno-0-168" name="reflow.run.Run.retry--source--__codelineno-0-168"></a><span class="k">def</span><span class="w"> </span><span class="nf">retry</span><span class="p">(</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-169" name="reflow.run.Run.retry--source--__codelineno-0-169"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-170" name="reflow.run.Run.retry--source--__codelineno-0-170"></a>    <span class="n">task</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-171" name="reflow.run.Run.retry--source--__codelineno-0-171"></a>    <span class="n">executor</span><span class="p">:</span> <span class="n">Executor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-172" name="reflow.run.Run.retry--source--__codelineno-0-172"></a>    <span class="n">verify</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-173" name="reflow.run.Run.retry--source--__codelineno-0-173"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-174" name="reflow.run.Run.retry--source--__codelineno-0-174"></a><span class="w">    </span><span class="sd">"""Retry failed or cancelled instances.</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-175" name="reflow.run.Run.retry--source--__codelineno-0-175"></a>
-<a id="reflow.run.Run.retry--source--__codelineno-0-176" name="reflow.run.Run.retry--source--__codelineno-0-176"></a><span class="sd">    By default, cached upstream outputs are verified (file</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-177" name="reflow.run.Run.retry--source--__codelineno-0-177"></a><span class="sd">    existence for ``Path`` types, custom callables) before</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-178" name="reflow.run.Run.retry--source--__codelineno-0-178"></a><span class="sd">    resubmitting.  Pass ``verify=False`` to skip verification</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-179" name="reflow.run.Run.retry--source--__codelineno-0-179"></a><span class="sd">    and trust the Merkle identity.</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-180" name="reflow.run.Run.retry--source--__codelineno-0-180"></a>
-<a id="reflow.run.Run.retry--source--__codelineno-0-181" name="reflow.run.Run.retry--source--__codelineno-0-181"></a><span class="sd">    Parameters</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-182" name="reflow.run.Run.retry--source--__codelineno-0-182"></a><span class="sd">    ----------</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-183" name="reflow.run.Run.retry--source--__codelineno-0-183"></a><span class="sd">    task : str or None</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-184" name="reflow.run.Run.retry--source--__codelineno-0-184"></a><span class="sd">        Retry only this task.</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-185" name="reflow.run.Run.retry--source--__codelineno-0-185"></a><span class="sd">    executor : Executor or None</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-186" name="reflow.run.Run.retry--source--__codelineno-0-186"></a><span class="sd">        Workload-manager executor.</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-187" name="reflow.run.Run.retry--source--__codelineno-0-187"></a><span class="sd">    verify : bool</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-188" name="reflow.run.Run.retry--source--__codelineno-0-188"></a><span class="sd">        If ``True`` (default), verify cached upstream outputs.</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-189" name="reflow.run.Run.retry--source--__codelineno-0-189"></a>
-<a id="reflow.run.Run.retry--source--__codelineno-0-190" name="reflow.run.Run.retry--source--__codelineno-0-190"></a><span class="sd">    Returns</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-191" name="reflow.run.Run.retry--source--__codelineno-0-191"></a><span class="sd">    -------</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-192" name="reflow.run.Run.retry--source--__codelineno-0-192"></a><span class="sd">    int</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-193" name="reflow.run.Run.retry--source--__codelineno-0-193"></a><span class="sd">        Number of instances marked for retry.</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-194" name="reflow.run.Run.retry--source--__codelineno-0-194"></a>
-<a id="reflow.run.Run.retry--source--__codelineno-0-195" name="reflow.run.Run.retry--source--__codelineno-0-195"></a><span class="sd">    """</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-196" name="reflow.run.Run.retry--source--__codelineno-0-196"></a>    <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">workflow</span><span class="o">.</span><span class="n">retry_failed</span><span class="p">(</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-197" name="reflow.run.Run.retry--source--__codelineno-0-197"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">store</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">run_dir</span><span class="p">,</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-198" name="reflow.run.Run.retry--source--__codelineno-0-198"></a>        <span class="n">task_name</span><span class="o">=</span><span class="n">task</span><span class="p">,</span> <span class="n">executor</span><span class="o">=</span><span class="n">executor</span><span class="p">,</span> <span class="n">verify</span><span class="o">=</span><span class="n">verify</span><span class="p">,</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-199" name="reflow.run.Run.retry--source--__codelineno-0-199"></a>    <span class="p">)</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-200" name="reflow.run.Run.retry--source--__codelineno-0-200"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Marked </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> task instance(s) for retry."</span><span class="p">)</span>
-<a id="reflow.run.Run.retry--source--__codelineno-0-201" name="reflow.run.Run.retry--source--__codelineno-0-201"></a>    <span class="k">return</span> <span class="n">n</span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-201">201</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-202">202</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-203">203</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-204">204</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-205">205</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-206">206</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-207">207</a></span>
+<span class="normal"><a href="#reflow.run.Run.retry--source--__codelineno-0-208">208</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="reflow.run.Run.retry--source--__codelineno-0-171" name="reflow.run.Run.retry--source--__codelineno-0-171"></a><span class="k">def</span><span class="w"> </span><span class="nf">retry</span><span class="p">(</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-172" name="reflow.run.Run.retry--source--__codelineno-0-172"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-173" name="reflow.run.Run.retry--source--__codelineno-0-173"></a>    <span class="n">task</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-174" name="reflow.run.Run.retry--source--__codelineno-0-174"></a>    <span class="n">executor</span><span class="p">:</span> <span class="n">Executor</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-175" name="reflow.run.Run.retry--source--__codelineno-0-175"></a>    <span class="n">verify</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-176" name="reflow.run.Run.retry--source--__codelineno-0-176"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-177" name="reflow.run.Run.retry--source--__codelineno-0-177"></a><span class="w">    </span><span class="sd">"""Retry failed or cancelled instances.</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-178" name="reflow.run.Run.retry--source--__codelineno-0-178"></a>
+<a id="reflow.run.Run.retry--source--__codelineno-0-179" name="reflow.run.Run.retry--source--__codelineno-0-179"></a><span class="sd">    By default, cached upstream outputs are verified (file</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-180" name="reflow.run.Run.retry--source--__codelineno-0-180"></a><span class="sd">    existence for ``Path`` types, custom callables) before</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-181" name="reflow.run.Run.retry--source--__codelineno-0-181"></a><span class="sd">    resubmitting.  Pass ``verify=False`` to skip verification</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-182" name="reflow.run.Run.retry--source--__codelineno-0-182"></a><span class="sd">    and trust the Merkle identity.</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-183" name="reflow.run.Run.retry--source--__codelineno-0-183"></a>
+<a id="reflow.run.Run.retry--source--__codelineno-0-184" name="reflow.run.Run.retry--source--__codelineno-0-184"></a><span class="sd">    Parameters</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-185" name="reflow.run.Run.retry--source--__codelineno-0-185"></a><span class="sd">    ----------</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-186" name="reflow.run.Run.retry--source--__codelineno-0-186"></a><span class="sd">    task : str or None</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-187" name="reflow.run.Run.retry--source--__codelineno-0-187"></a><span class="sd">        Retry only this task.</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-188" name="reflow.run.Run.retry--source--__codelineno-0-188"></a><span class="sd">    executor : Executor or None</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-189" name="reflow.run.Run.retry--source--__codelineno-0-189"></a><span class="sd">        Workload-manager executor.</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-190" name="reflow.run.Run.retry--source--__codelineno-0-190"></a><span class="sd">    verify : bool</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-191" name="reflow.run.Run.retry--source--__codelineno-0-191"></a><span class="sd">        If ``True`` (default), verify cached upstream outputs.</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-192" name="reflow.run.Run.retry--source--__codelineno-0-192"></a>
+<a id="reflow.run.Run.retry--source--__codelineno-0-193" name="reflow.run.Run.retry--source--__codelineno-0-193"></a><span class="sd">    Returns</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-194" name="reflow.run.Run.retry--source--__codelineno-0-194"></a><span class="sd">    -------</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-195" name="reflow.run.Run.retry--source--__codelineno-0-195"></a><span class="sd">    int</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-196" name="reflow.run.Run.retry--source--__codelineno-0-196"></a><span class="sd">        Number of instances marked for retry.</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-197" name="reflow.run.Run.retry--source--__codelineno-0-197"></a>
+<a id="reflow.run.Run.retry--source--__codelineno-0-198" name="reflow.run.Run.retry--source--__codelineno-0-198"></a><span class="sd">    """</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-199" name="reflow.run.Run.retry--source--__codelineno-0-199"></a>    <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">workflow</span><span class="o">.</span><span class="n">retry_failed</span><span class="p">(</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-200" name="reflow.run.Run.retry--source--__codelineno-0-200"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-201" name="reflow.run.Run.retry--source--__codelineno-0-201"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">store</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-202" name="reflow.run.Run.retry--source--__codelineno-0-202"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">run_dir</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-203" name="reflow.run.Run.retry--source--__codelineno-0-203"></a>        <span class="n">task_name</span><span class="o">=</span><span class="n">task</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-204" name="reflow.run.Run.retry--source--__codelineno-0-204"></a>        <span class="n">executor</span><span class="o">=</span><span class="n">executor</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-205" name="reflow.run.Run.retry--source--__codelineno-0-205"></a>        <span class="n">verify</span><span class="o">=</span><span class="n">verify</span><span class="p">,</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-206" name="reflow.run.Run.retry--source--__codelineno-0-206"></a>    <span class="p">)</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-207" name="reflow.run.Run.retry--source--__codelineno-0-207"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Marked </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> task instance(s) for retry."</span><span class="p">)</span>
+<a id="reflow.run.Run.retry--source--__codelineno-0-208" name="reflow.run.Run.retry--source--__codelineno-0-208"></a>    <span class="k">return</span> <span class="n">n</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4697,7 +4711,7 @@ and trust the Merkle identity.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.code.copy", "content.code.annotate", "content.tabs.link", "navigation.sections", "navigation.expand", "navigation.footer", "navigation.top", "navigation.path", "search.highlight", "search.suggest", "toc.integrate"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

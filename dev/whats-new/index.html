@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -921,10 +921,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#v261000" class="md-nav__link">
+  <a href="#v261200" class="md-nav__link">
     <span class="md-ellipsis">
       
-        v2610.0.0
+        v2612.0.0
       
     </span>
   </a>
@@ -1024,8 +1024,20 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <p>All notable changes to this project will be documented in this file.</p>
-<h2 id="v261000">v2610.0.0<a class="headerlink" href="#v261000" title="Permanent link">&para;</a></h2>
+<h2 id="v261200">v2612.0.0<a class="headerlink" href="#v261200" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong>Run scheduler commands as someone else</strong>: every executor takes
+  <code>prefix=[...]</code> and <code>runner=...</code>, and <code>executor.with_prefix([...])</code>
+  returns a copy that puts the prefix in front of every scheduler command
+  (submit, cancel, every state query, PBS's variant detection), e.g.
+  <code>["sudo", "-n", "-u", "jane", "--"]</code> for a service that submits on
+  behalf of users.  <code>runner</code> replaces how commands run (default
+  <code>run_cmd</code>).  See <em>Running scheduler commands for someone else</em>.</li>
+<li>New <code>Executor.build_submit(resources, command)</code>: the command <code>submit</code>
+  runs, without running it.</li>
+<li>Dry runs log the command with its prefix.</li>
+<li>Unchanged without <code>prefix</code> and <code>runner</code>; patching
+  <code>reflow.executors.&lt;backend&gt;.run_cmd</code> still works.</li>
 <li><strong>One active run per target</strong>: <code>Workflow(..., exclusive=["target"])</code>
   refuses a new run while another active run (of any workflow using the
   same store) holds the same target.  Claims are released when a run
@@ -1178,7 +1190,7 @@
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.code.copy", "content.code.annotate", "content.tabs.link", "navigation.sections", "navigation.expand", "navigation.footer", "navigation.top", "navigation.path", "search.highlight", "search.suggest", "toc.integrate"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>
