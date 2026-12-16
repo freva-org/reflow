@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
-## v2612.1.1
+## v2612.2.0
 - **Fix: creating the default config from several processes at once.**
   The first use of reflow writes `~/.config/reflow/config.toml`.  When
   several processes started together on an account without it (pytest
