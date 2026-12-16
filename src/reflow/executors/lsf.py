@@ -15,7 +15,8 @@ import sys
 from collections.abc import Sequence
 
 from ..config import Config
-from . import ElementState, Executor, JobResources, JobStatus, summarise
+from . import ElementState, Executor, JobResources, JobStates, JobStatus, summarise
+from .units import hours_minutes, memory_in
 from .util import ExecutorError, Runner
 
 # Executor._run looks run_cmd up in this module, so tests can patch it.
@@ -156,6 +157,34 @@ class LSFExecutor(Executor):
             return ElementState(JobStatus.ENDED)
         return ElementState(JobStatus.UNKNOWN, "bjobs failed")
 
+    def job_states(self, job_id: str) -> JobStates:
+        """Ask ``bjobs -a`` how *job_id* stands, or how it ended.
+
+        A finished job (kept for LSF's ``CLEAN_PERIOD``) ended ``DONE``
+        (``COMPLETED``) or ``EXIT``, which its exit reason tells apart:
+        ``TIMEOUT`` (run limit), ``OUT_OF_MEMORY`` (memory limit),
+        ``CANCELLED`` (killed by its owner or an admin) or ``FAILED``. A
+        job ``bjobs`` doesn't find has ended, how is unknown. Not tried
+        on a real LSF.
+        """
+        if job_id == "DRYRUN":
+            return JobStates()
+        fields = "stat exit_code exit_reason pend_reason delimiter='|'"
+        try:
+            output = self._run(
+                [self.bjobs, "-a", "-noheader", "-o", fields, job_id], check=False
+            )
+        except OSError:
+            return JobStates()
+        lines = [ln.strip() for ln in output.stdout.splitlines() if ln.strip()]
+        states = [lsf_job_state(ln) for ln in lines if "not found" not in ln.lower()]
+        if states:
+            return JobStates({None: summarise(states)})
+        message = (output.stderr + output.stdout).lower()
+        if "not found" in message:
+            return JobStates({None: ElementState(JobStatus.ENDED)})
+        return JobStates()
+
     def dependency_options(self, job_ids: list[str]) -> dict[str, str]:
         """LSF dependency: ``-w "ended(ID1) && ended(ID2)"``."""
         expr = " && ".join(f"ended({jid})" for jid in job_ids)
@@ -180,13 +209,17 @@ class LSFExecutor(Executor):
             parts.extend(["-J", resources.job_name])
 
         parts.extend(["-n", str(resources.cpus)])
-        parts.extend(["-W", resources.time_limit])
-        parts.extend(["-M", resources.mem])
+        parts.extend(["-W", hours_minutes(resources.time_limit)])
+        parts.extend(["-M", memory_in(resources.mem, _LSF_MEMORY_UNITS)])
+        if resources.workdir is not None:
+            parts.extend(["-cwd", str(resources.workdir)])
 
-        if resources.output_path is not None:
-            parts.extend(["-o", str(resources.output_path)])
-        if resources.error_path is not None:
-            parts.extend(["-e", str(resources.error_path)])
+        output = resources.in_workdir(resources.output_path)
+        error = resources.in_workdir(resources.error_path)
+        if output is not None:
+            parts.extend(["-o", str(output)])
+        if error is not None:
+            parts.extend(["-e", str(error)])
 
         for key, value in self._normalize_options(resources.submit_options).items():
             if key == "dependency_expr":
@@ -197,7 +230,7 @@ class LSFExecutor(Executor):
                 # LSF uses -G for user group / account.
                 parts.extend(["-G", str(value)])
             else:
-                parts.extend(self._render_submit_option(key, value))
+                parts.extend(self._render_dash_option(key, value))
 
         parts.append(shlex.join(command))
         return parts
@@ -206,6 +239,40 @@ class LSFExecutor(Executor):
 _LSF_QUEUED = frozenset({"PEND", "WAIT", "PSUSP"})
 _LSF_RUNNING = frozenset({"RUN", "USUSP", "SSUSP", "PROV"})
 _LSF_ENDED = frozenset({"DONE", "EXIT", "ZOMBI"})
+
+
+#: bsub's memory units, in KiB.
+_LSF_MEMORY_UNITS = {"KB": 1, "MB": 1024, "GB": 1024**2, "TB": 1024**3}
+
+
+def lsf_job_state(line: str) -> ElementState:
+    """Return the state in one line of ``bjobs -o``, fields separated by ``|``.
+
+    The fields: ``stat exit_code exit_reason pend_reason``.
+
+    >>> lsf_job_state("EXIT|130|TERM_OWNER: job killed by owner|-").reason
+    'CANCELLED'
+    >>> lsf_job_state("PEND|-|-|Waiting for scheduling").reason
+    'Waiting for scheduling'
+    """
+    stat, _, rest = line.partition("|")
+    exit_code, _, rest = rest.partition("|")
+    exit_reason, _, pend_reason = rest.partition("|")
+    state = _lsf_status(stat.strip().upper())
+    if state.status is JobStatus.QUEUED and pend_reason.strip() not in ("", "-"):
+        return ElementState(JobStatus.QUEUED, pend_reason.strip())
+    if state.status is not JobStatus.ENDED:
+        return state
+    if state.reason == "DONE":
+        return ElementState(JobStatus.ENDED, "COMPLETED")
+    why = exit_reason.upper()
+    if "RUNLIMIT" in why or "RUN LIMIT" in why:
+        return ElementState(JobStatus.ENDED, "TIMEOUT")
+    if "MEMLIMIT" in why or "MEMORY LIMIT" in why:
+        return ElementState(JobStatus.ENDED, "OUT_OF_MEMORY")
+    if "TERM_OWNER" in why or "TERM_ADMIN" in why or "KILLED BY" in why:
+        return ElementState(JobStatus.ENDED, "CANCELLED")
+    return ElementState(JobStatus.ENDED, "FAILED")
 
 
 def _lsf_status(stat: str) -> ElementState:

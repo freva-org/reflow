@@ -220,7 +220,7 @@ class TestPBSExecutor:
         assert "-l" in cmd
         assert "ncpus=4" in cmd
         assert "walltime=01:00:00" in cmd
-        assert "mem=8G" in cmd
+        assert "mem=8gb" in cmd  # qsub's units
         assert "python" in cmd
 
     def test_build_qsub_array_pbs_pro(self) -> None:
@@ -321,8 +321,8 @@ class TestLSFExecutor:
         assert cmd[0] == "bsub"
         assert "-J" in cmd and "myjob" in cmd
         assert "-n" in cmd and "4" in cmd
-        assert "-W" in cmd and "01:00:00" in cmd
-        assert "-M" in cmd and "8G" in cmd
+        assert "-W" in cmd and "1:00" in cmd  # bsub: H:MM
+        assert "-M" in cmd and "8GB" in cmd  # bsub: explicit unit
 
     def test_build_bsub_array(self) -> None:
         exc = LSFExecutor(mode="dry-run")
@@ -417,7 +417,7 @@ class TestSGEExecutor:
         assert "-N" in cmd and "myjob" in cmd
         assert "-pe" in cmd and "smp" in cmd and "4" in cmd
         assert "h_rt=01:00:00" in cmd
-        assert "h_vmem=8G" in cmd
+        assert "h_vmem=2G" in cmd  # per slot: 8G over 4 CPUs
         assert "-cwd" in cmd
         assert "-V" in cmd
         assert "-b" in cmd and "y" in cmd
@@ -523,7 +523,7 @@ class TestFluxExecutor:
         assert cmd[0] == "flux" and cmd[1] == "submit"
         assert "--job-name" in cmd and "myjob" in cmd
         assert "--cores" in cmd and "4" in cmd
-        assert "-t" in cmd and "01:00:00" in cmd
+        assert "-t" in cmd and "3600s" in cmd  # Flux standard duration
         # mem is set via --setattr
         mem_flags = [c for c in cmd if "alloc.mem" in c]
         assert len(mem_flags) == 1

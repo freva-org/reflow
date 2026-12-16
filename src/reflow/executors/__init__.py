@@ -33,6 +33,8 @@ class JobResources:
     error_path: Path | None
     submit_options: dict[str, Any]
     backend: str | None
+    workdir: Path | None
+    """Where the job starts; ``None``: the scheduler's default."""
 
     def __init__(
         self,
@@ -46,6 +48,7 @@ class JobResources:
         submit_options: dict[str, Any] | None = None,
         backend: str | None = None,
         extra: dict[str, Any] | None = None,
+        workdir: Path | None = None,
     ) -> None:
         merged: dict[str, Any] = dict(submit_options or {})
         if extra:
@@ -60,6 +63,17 @@ class JobResources:
         self.error_path = error_path
         self.submit_options = merged
         self.backend = backend
+        self.workdir = workdir
+
+    def in_workdir(self, path: Path | None) -> Path | None:
+        """Return *path*, relative paths taken from `workdir`.
+
+        For schedulers that would read a relative path from somewhere
+        else (the submit command's own directory).
+        """
+        if path is None or path.is_absolute() or self.workdir is None:
+            return path
+        return self.workdir / path
 
     @property
     def extra(self) -> dict[str, Any]:
@@ -444,6 +458,22 @@ class Executor(abc.ABC):
                 continue
             out[native] = value
         return out
+
+    def _render_dash_option(self, key: str, value: Any) -> list[str]:
+        """Render a submit option as ``-key value``, for single-dash commands.
+
+        For bsub and Grid Engine's qsub, whose options all take one dash
+        whatever their length: ``{"R": "span[hosts=1]"}`` -> ``-R ...``,
+        ``{"app": "x"}`` -> ``-app x``, ``True`` alone: the flag.
+        """
+        if value is None or value is False:
+            return []
+        flag = f"-{key}"
+        if value is True:
+            return [flag]
+        if isinstance(value, (list, tuple)):
+            return [part for item in value for part in (flag, str(item))]
+        return [flag, str(value)]
 
     def _render_submit_option(self, key: str, value: Any) -> list[str]:
         """Render a single submit option as CLI flags.

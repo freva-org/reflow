@@ -202,8 +202,12 @@ class TestOtherBackends:
         exc = LocalExecutor()
         assert exc.job_states("local-unknown").get(None).status is JobStatus.ENDED
 
-    def test_backends_without_support_are_unknown(self) -> None:
-        exc = PBSExecutor(mode="qsub")
+    def test_a_failed_query_is_unknown(self) -> None:
+        exc = PBSExecutor(
+            mode="qsub",
+            array_flag="-J",
+            runner=lambda cmd, check=True: _result(stderr="no server", code=2),
+        )
         assert exc.job_states("1.server").get(0).status is JobStatus.UNKNOWN
 
     def test_non_array_listing_covers_all_indices(self) -> None:

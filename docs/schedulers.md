@@ -85,6 +85,36 @@ backend's native vocabulary:
 When both the alias and the native key are present, the native key
 wins.
 
+## Limits and the work directory
+
+Give `mem`, `time_limit` and `workdir` once; each backend writes them
+its own way.  Memory is a whole number with an optional unit `K`, `M`,
+`G` or `T` (powers of 1024; no unit means megabytes).  Time is minutes,
+`MM:SS`, `HH:MM:SS`, `D-HH`, `D-HH:MM` or `D-HH:MM:SS`.
+
+```python
+JobResources(cpus=4, mem="8G", time_limit="1-00:00:00", workdir=Path("/work/run"))
+```
+
+| Backend | Memory | Time | Work directory |
+|---------|--------|------|----------------|
+| Slurm | `--mem 8G` | `--time 1-00:00:00` | `--chdir /work/run` |
+| PBS | `-l mem=8gb` | `-l walltime=24:00:00` | the job runs `cd` first (qsub has no option) |
+| LSF | `-M 8GB` | `-W 24:00` | `-cwd /work/run` |
+| SGE | `-l h_vmem=2G` (per slot) | `-l h_rt=24:00:00` | `-wd /work/run` |
+| Flux | – | `-t 86400s` | `--cwd=/work/run` |
+
+Amounts are rounded up, never down.  On PBS, LSF and SGE a relative
+`output_path` or `error_path` is taken from `workdir`, as Slurm does;
+otherwise the scheduler would take it from the submitting directory.
+SGE asks for the parallel environment `smp` only for more than one CPU.
+PBS submit options with a one-letter name are qsub's own options
+(`{"p": 10}` → `-p 10`); any other name is a resource
+(`{"place": "scatter"}` → `-l place=scatter`).  LSF and SGE take every
+option with one dash (`{"R": "span[hosts=1]"}` → `-R span[hosts=1]`,
+`{"app": "big"}` → `-app big`); Slurm and Flux their long options
+(`{"qos": "express"}` → `--qos express`).
+
 ## Custom command paths
 
 Override scheduler binary paths when they are not on `$PATH`:
@@ -156,6 +186,22 @@ run, `ENDED` once the scheduler no longer holds the job, and `UNKNOWN`
 if the command itself failed (scheduler down, command missing).
 reflow treats `UNKNOWN` as "may still be running" and never acts on
 it.
+
+`executor.job_states(job_id)` also says how a job ended, in the same
+words on every backend where the scheduler tells: `COMPLETED`,
+`FAILED`, `CANCELLED`, `TIMEOUT`, `OUT_OF_MEMORY`.
+
+| Backend | Command | How it ended |
+|---------|---------|--------------|
+| Slurm | `sacct`, then `squeue --states=all` | Slurm's own state (`NODE_FAIL`, `PREEMPTED`, ...) |
+| PBS | `qstat -f -x ID` | `Exit_status` and `substate`; needs `job_history_enable` on the server |
+| LSF | `bjobs -a -o "stat exit_code exit_reason pend_reason" ID` | `DONE`, or the reason of an `EXIT` |
+| SGE | `qstat -j ID`, then `qacct -j ID` | `failed`, `exit_status`, `deleted_by`; `KILLED`, `LIMIT_EXCEEDED` |
+| Flux | `flux jobs -a ID` | Flux's result (`CANCELED`) |
+
+A job the scheduler no longer knows has ended, with no reason.  PBS
+was tried against OpenPBS 23.06; LSF and SGE only against recorded
+output.
 
 ## Running scheduler commands for someone else
 

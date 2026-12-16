@@ -196,6 +196,8 @@ class SlurmExecutor(Executor):
         ]
         if resources.array:
             parts.extend(["--array", resources.array])
+        if resources.workdir is not None:
+            parts.extend(["--chdir", str(resources.workdir)])
         if resources.output_path is not None:
             parts.extend(["--output", str(resources.output_path)])
         if resources.error_path is not None:

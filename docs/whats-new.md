@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
-## v2612.1.1
+## v2612.2.0
 - **Fix: creating the default config from several processes at once.**
   The first use of reflow writes `~/.config/reflow/config.toml`.  When
   several processes started together on an account without it (pytest
@@ -11,6 +11,27 @@ All notable changes to this project will be documented in this file.
   place, so it appears complete or not at all, and losing the race to
   create it is no longer an error.  `write_example_config(...,
   overwrite=False)` still raises `FileExistsError` for an existing file.
+- **Limits and the work directory on every backend.** `mem` and
+  `time_limit`, given as Slurm writes them, are translated for PBS
+  (`mem=8gb`, `walltime=HH:MM:SS`), LSF (`-M 8GB`, `-W H:MM`), SGE
+  (`h_vmem` per slot, `h_rt=HH:MM:SS`) and Flux (`-t 86400s`); they
+  were passed on as given, which PBS, LSF and Flux refuse or misread.
+  New `JobResources(workdir=...)`: `--chdir` on Slurm, `-cwd` on LSF,
+  `-wd` on SGE, `--cwd` on Flux, and on PBS the job changes into it
+  itself.  Relative output paths are taken from it everywhere.
+- **`job_states` on PBS, LSF and SGE**, which answered `UNKNOWN`: the
+  job's state, and how it ended (`COMPLETED`, `FAILED`, `CANCELLED`,
+  `TIMEOUT`, `OUT_OF_MEMORY`). PBS reads `qstat -f -x`; a queued job's
+  reason is the scheduler's comment.
+- PBS: submit options with a one-letter name are qsub options, others
+  resources (`-l name=value`); they were written as `--name value`,
+  which qsub refuses.  OpenPBS and current PBS Pro (`pbs_version = ...`)
+  are no longer taken for Torque (array flag `-J`).
+- LSF and SGE: submit options are written with one dash
+  (`-R span[hosts=1]`, `-app big`), as bsub and qsub want; they were
+  written as `--R ...`.
+- SGE: `-pe smp N` only for more than one CPU; `qacct` takes a path
+  (`SGEExecutor(qacct=...)`).
 
 ## v2612.1.0
 - **`cancel` raises when the scheduler refuses** (every backend): a
