@@ -45,9 +45,7 @@ def _make_wf() -> Workflow:
     return wf
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# render() dispatcher
-# ═══════════════════════════════════════════════════════════════════════════
+# --- render() dispatcher -------------------------------------------------------
 
 
 class TestRenderDispatcher:
@@ -88,17 +86,13 @@ class TestRenderDispatcher:
         assert _dag_render.FORMATS == ("text", "mermaid", "dot", "phart")
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Individual renderers
-# ═══════════════════════════════════════════════════════════════════════════
+# --- Individual renderers ------------------------------------------------------
 
 
 class TestRenderText:
     def test_dependencies_arrow(self) -> None:
         out = _dag_render.render_text(_make_wf())
-        assert (
-            "convert_source [array]  <- download_source, prepare_shared" in out
-        )
+        assert "convert_source [array]  <- download_source, prepare_shared" in out
 
     def test_root_has_no_arrow(self) -> None:
         out = _dag_render.render_text(_make_wf())
@@ -203,9 +197,7 @@ class TestRenderPhart:
                 _dag_render.render_phart(_make_wf())
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Edge helpers
-# ═══════════════════════════════════════════════════════════════════════════
+# --- Edge helpers --------------------------------------------------------------
 
 
 class TestEdgeHelpers:

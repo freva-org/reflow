@@ -43,13 +43,21 @@ def _insert_instances(
     ids = []
     if singleton:
         iid = store.insert_task_instance(
-            "r1", task_name, None, TaskState.SUBMITTED, {},
+            "r1",
+            task_name,
+            None,
+            TaskState.SUBMITTED,
+            {},
         )
         ids.append(iid)
     else:
         for idx in range(count):
             iid = store.insert_task_instance(
-                "r1", task_name, idx, TaskState.SUBMITTED, {},
+                "r1",
+                task_name,
+                idx,
+                TaskState.SUBMITTED,
+                {},
             )
             ids.append(iid)
     return ids
@@ -91,18 +99,26 @@ class TestResultsDir:
 class TestWriteResult:
     def test_success_creates_file(self, cache_home: Path) -> None:
         path = write_result(
-            "r1", "convert", 0,
-            instance_id=42, state=TaskState.SUCCESS,
-            output="a.nc.zarr", output_hash="abc123",
+            "r1",
+            "convert",
+            0,
+            instance_id=42,
+            state=TaskState.SUCCESS,
+            output="a.nc.zarr",
+            output_hash="abc123",
         )
         assert path.exists()
         assert path.name == "convert__0.json"
 
     def test_success_payload(self, cache_home: Path) -> None:
         write_result(
-            "r1", "convert", 3,
-            instance_id=10, state=TaskState.SUCCESS,
-            output=["a.nc", "b.nc"], output_hash="def456",
+            "r1",
+            "convert",
+            3,
+            instance_id=10,
+            state=TaskState.SUCCESS,
+            output=["a.nc", "b.nc"],
+            output_hash="def456",
         )
         d = _results_dir("r1")
         data = json.loads((d / "convert__3.json").read_text())
@@ -116,8 +132,11 @@ class TestWriteResult:
 
     def test_failure_payload(self, cache_home: Path) -> None:
         write_result(
-            "r1", "convert", 1,
-            instance_id=11, state=TaskState.FAILED,
+            "r1",
+            "convert",
+            1,
+            instance_id=11,
+            state=TaskState.FAILED,
             error_text="Traceback:\n  File ...\nValueError: boom",
         )
         d = _results_dir("r1")
@@ -128,16 +147,24 @@ class TestWriteResult:
 
     def test_singleton(self, cache_home: Path) -> None:
         path = write_result(
-            "r1", "prepare", None,
-            instance_id=1, state=TaskState.SUCCESS,
-            output=["x.nc"], output_hash="gh789",
+            "r1",
+            "prepare",
+            None,
+            instance_id=1,
+            state=TaskState.SUCCESS,
+            output=["x.nc"],
+            output_hash="gh789",
         )
         assert "singleton" in path.name
 
     def test_no_tmp_file_left(self, cache_home: Path) -> None:
         write_result(
-            "r1", "task", 0,
-            instance_id=1, state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "task",
+            0,
+            instance_id=1,
+            state=TaskState.SUCCESS,
+            output="ok",
         )
         d = _results_dir("r1")
         assert list(d.glob("*.tmp")) == []
@@ -146,9 +173,13 @@ class TestWriteResult:
     def test_path_output_roundtrips(self, cache_home: Path) -> None:
         """Path objects survive the manifest codec roundtrip."""
         write_result(
-            "r1", "download", None,
-            instance_id=1, state=TaskState.SUCCESS,
-            output=Path("/scratch/data/era5.nc"), output_hash="p1",
+            "r1",
+            "download",
+            None,
+            instance_id=1,
+            state=TaskState.SUCCESS,
+            output=Path("/scratch/data/era5.nc"),
+            output_hash="p1",
         )
         d = _results_dir("r1")
         data = json.loads((d / "download__singleton.json").read_text())
@@ -158,12 +189,20 @@ class TestWriteResult:
     def test_overwrite_existing(self, cache_home: Path) -> None:
         """Writing the same task+index twice overwrites cleanly."""
         write_result(
-            "r1", "t", 0,
-            instance_id=1, state=TaskState.FAILED, error_text="first",
+            "r1",
+            "t",
+            0,
+            instance_id=1,
+            state=TaskState.FAILED,
+            error_text="first",
         )
         write_result(
-            "r1", "t", 0,
-            instance_id=1, state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "t",
+            0,
+            instance_id=1,
+            state=TaskState.SUCCESS,
+            output="ok",
         )
         d = _results_dir("r1")
         data = json.loads((d / "t__0.json").read_text())
@@ -177,9 +216,13 @@ class TestIngestResults:
 
         for idx, iid in enumerate(ids):
             write_result(
-                "r1", "convert", idx,
-                instance_id=iid, state=TaskState.SUCCESS,
-                output=f"out_{idx}.zarr", output_hash=f"oh_{idx}",
+                "r1",
+                "convert",
+                idx,
+                instance_id=iid,
+                state=TaskState.SUCCESS,
+                output=f"out_{idx}.zarr",
+                output_hash=f"oh_{idx}",
             )
 
         n = ingest_results("r1", store)
@@ -196,8 +239,11 @@ class TestIngestResults:
         ids = _insert_instances(store, "task", 1)
 
         write_result(
-            "r1", "task", 0,
-            instance_id=ids[0], state=TaskState.FAILED,
+            "r1",
+            "task",
+            0,
+            instance_id=ids[0],
+            state=TaskState.FAILED,
             error_text="something broke",
         )
 
@@ -214,19 +260,30 @@ class TestIngestResults:
         ids = _insert_instances(store, "convert", 3)
 
         write_result(
-            "r1", "convert", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS,
-            output="ok_0", output_hash="h0",
+            "r1",
+            "convert",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="ok_0",
+            output_hash="h0",
         )
         write_result(
-            "r1", "convert", 1,
-            instance_id=ids[1], state=TaskState.FAILED,
+            "r1",
+            "convert",
+            1,
+            instance_id=ids[1],
+            state=TaskState.FAILED,
             error_text="OOM",
         )
         write_result(
-            "r1", "convert", 2,
-            instance_id=ids[2], state=TaskState.SUCCESS,
-            output="ok_2", output_hash="h2",
+            "r1",
+            "convert",
+            2,
+            instance_id=ids[2],
+            state=TaskState.SUCCESS,
+            output="ok_2",
+            output_hash="h2",
         )
 
         n = ingest_results("r1", store)
@@ -241,9 +298,13 @@ class TestIngestResults:
         ids = _insert_instances(store, "prepare", 1, singleton=True)
 
         write_result(
-            "r1", "prepare", None,
-            instance_id=ids[0], state=TaskState.SUCCESS,
-            output=["a.nc", "b.nc"], output_hash="oh1",
+            "r1",
+            "prepare",
+            None,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output=["a.nc", "b.nc"],
+            output_hash="oh1",
         )
 
         n = ingest_results("r1", store)
@@ -259,8 +320,12 @@ class TestIngestResults:
 
         for idx, iid in enumerate(ids):
             write_result(
-                "r1", "t", idx,
-                instance_id=iid, state=TaskState.SUCCESS, output="ok",
+                "r1",
+                "t",
+                idx,
+                instance_id=iid,
+                state=TaskState.SUCCESS,
+                output="ok",
             )
 
         d = _results_dir("r1")
@@ -280,8 +345,12 @@ class TestIngestResults:
         ids = _insert_instances(store, "t", 1)
 
         write_result(
-            "r1", "t", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "t",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="ok",
         )
 
         d = _results_dir("r1")
@@ -295,13 +364,18 @@ class TestIngestResults:
         ids = _insert_instances(store, "t", 1)
 
         write_result(
-            "r1", "t", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "t",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="ok",
         )
 
         d = _results_dir("r1")
         (d / "bad__0.json").write_text(
-            json.dumps({"state": "SUCCESS"}), encoding="utf-8",
+            json.dumps({"state": "SUCCESS"}),
+            encoding="utf-8",
         )
 
         n = ingest_results("r1", store)
@@ -312,15 +386,17 @@ class TestIngestResults:
 
         d = _results_dir("r1")
         (d / "weird__0.json").write_text(
-            json.dumps({
-                "task_name": "weird",
-                "array_index": 0,
-                "instance_id": 999,
-                "state": "PENDING",
-                "output": None,
-                "output_hash": "",
-                "error_text": "",
-            }),
+            json.dumps(
+                {
+                    "task_name": "weird",
+                    "array_index": 0,
+                    "instance_id": 999,
+                    "state": "PENDING",
+                    "output": None,
+                    "output_hash": "",
+                    "error_text": "",
+                }
+            ),
             encoding="utf-8",
         )
 
@@ -332,9 +408,13 @@ class TestIngestResults:
         ids = _insert_instances(store, "t", 1)
 
         write_result(
-            "r1", "t", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS,
-            output="result", output_hash="abc123",
+            "r1",
+            "t",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="result",
+            output_hash="abc123",
         )
 
         ingest_results("r1", store)
@@ -346,8 +426,12 @@ class TestIngestResults:
         ids = _insert_instances(store, "t", 1)
 
         write_result(
-            "r1", "t", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "t",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="ok",
         )
 
         n1 = ingest_results("r1", store)
@@ -364,8 +448,12 @@ class TestIngestResults:
         ids = _insert_instances(store, "t", 1)
 
         write_result(
-            "r1", "t", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "t",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="ok",
         )
 
         d = _results_dir("r1")
@@ -386,8 +474,12 @@ class TestIngestResults:
 
         for i in range(2):
             write_result(
-                "r1", "t", i,
-                instance_id=ids[i], state=TaskState.SUCCESS, output=f"v{i}",
+                "r1",
+                "t",
+                i,
+                instance_id=ids[i],
+                state=TaskState.SUCCESS,
+                output=f"v{i}",
             )
 
         d = _results_dir("r1")
@@ -404,8 +496,12 @@ class TestIngestResults:
         ids = _insert_instances(store, "t", 1)
 
         write_result(
-            "r1", "t", 0,
-            instance_id=ids[0], state=TaskState.SUCCESS, output="ok",
+            "r1",
+            "t",
+            0,
+            instance_id=ids[0],
+            state=TaskState.SUCCESS,
+            output="ok",
         )
 
         import pathlib

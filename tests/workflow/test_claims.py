@@ -10,26 +10,23 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from reflow import Config, Param, Result, RunConflictError, Workflow
 from reflow._types import RunState, TaskState
-from reflow.claims import normalise_key, resource_keys
+from reflow.claims import _pid_alive, claim, normalise_key, resource_keys, run_liveness
 from reflow.executors import ElementState, JobResources, JobStates, JobStatus
 from reflow.results import write_result
 from reflow.stores.sqlite import SqliteStore
 
-from .test_reconcile import FakeExecutor, ended
+from ..helpers import FakeExecutor, ended, new_store
 
 RUNNING = ElementState(JobStatus.RUNNING, "RUNNING")
 
 
-@pytest.fixture(autouse=True)
-def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv("REFLOW_RESULT_GRACE", "0")
-    yield
+pytestmark = pytest.mark.usefixtures("isolated_cache")
 
 
 def _workflow(name: str = "conv", param: str = "target") -> Workflow:
@@ -424,7 +421,9 @@ class TestLiveness:
         from reflow.executors.flux import FluxExecutor
         from reflow.executors.util import CommandResult
 
-        out = CommandResult(cmd=[], stdout="ƒa INACTIVE COMPLETED\nƒb RUN", stderr="", returncode=0)
+        out = CommandResult(
+            cmd=[], stdout="ƒa INACTIVE COMPLETED\nƒb RUN", stderr="", returncode=0
+        )
         with patch("reflow.executors.flux.run_cmd", return_value=out) as run:
             assert FluxExecutor().jobs_status(["ƒa", "ƒb"]).active
         run.assert_called_once()
@@ -446,3 +445,45 @@ def test_failed_first_submission_releases_the_claim(
     (run,) = store.list_runs()
     assert run["status"] == RunState.FAILED.value
     _submit(wf, store, FakeExecutor(), tmp_path / "r2", str(tmp_path / "out"))
+
+
+class TestEdges:
+    """No keys, a missing value, and holders that won't go away."""
+
+    def test_no_spec_no_keys(self) -> None:
+        assert resource_keys(None, {"target": "x"}) == {}
+
+    def test_a_named_parameter_needs_a_value(self) -> None:
+        with pytest.raises(ValueError, match="'target' has no value"):
+            resource_keys(["target"], {"target": None})
+
+    def test_a_process_of_someone_else_is_alive(self) -> None:
+        with patch("reflow.claims.os.kill", side_effect=PermissionError):
+            assert _pid_alive(12345)
+
+    def test_a_run_the_store_doesnt_know_is_not_alive(self, tmp_path: Path) -> None:
+        with new_store(tmp_path) as st:
+            liveness = run_liveness("nope", st, FakeExecutor(), {"pid": 0})
+        assert liveness.alive is False
+
+    def test_claiming_nothing_does_nothing(self, tmp_path: Path) -> None:
+        with new_store(tmp_path) as st:
+            claim(st, "r1", {}, FakeExecutor(), workflow="wf")
+
+    def test_a_finished_holder_is_released_as_it_is(self, tmp_path: Path) -> None:
+        with new_store(tmp_path) as st:
+            st.insert_run("old", "wf", "u", {})
+            st.claim_resources("old", {"k": "k"}, {"pid": 0, "host": "h"})
+            st.update_run_status("old", RunState.SUCCESS)
+            st.insert_run("new", "wf", "u", {})
+            claim(st, "new", {"k": "k"}, FakeExecutor(), workflow="wf")
+            assert st.get_run("old")["status"] == "SUCCESS"
+
+    def test_holders_that_keep_coming_back(self) -> None:
+        """Every round frees a dead holder, and another takes its place."""
+        store = MagicMock()
+        store.claim_resources.return_value = {"k": {"run_id": "ghost"}}
+        store.get_run.return_value = None
+        with pytest.raises(RunConflictError, match="other runs keep claiming it"):
+            claim(store, "new", {"k": "k"}, FakeExecutor(), workflow="wf")
+        assert store.claim_resources.call_count == 5
