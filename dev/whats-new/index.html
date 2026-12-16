@@ -921,10 +921,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#v261211" class="md-nav__link">
+  <a href="#v261220" class="md-nav__link">
     <span class="md-ellipsis">
       
-        v2612.1.1
+        v2612.2.0
       
     </span>
   </a>
@@ -1046,7 +1046,7 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <p>All notable changes to this project will be documented in this file.</p>
-<h2 id="v261211">v2612.1.1<a class="headerlink" href="#v261211" title="Permanent link">&para;</a></h2>
+<h2 id="v261220">v2612.2.0<a class="headerlink" href="#v261220" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Fix: creating the default config from several processes at once.</strong>
   The first use of reflow writes <code>~/.config/reflow/config.toml</code>.  When
@@ -1057,6 +1057,27 @@
   place, so it appears complete or not at all, and losing the race to
   create it is no longer an error.  <code>write_example_config(...,
   overwrite=False)</code> still raises <code>FileExistsError</code> for an existing file.</li>
+<li><strong>Limits and the work directory on every backend.</strong> <code>mem</code> and
+  <code>time_limit</code>, given as Slurm writes them, are translated for PBS
+  (<code>mem=8gb</code>, <code>walltime=HH:MM:SS</code>), LSF (<code>-M 8GB</code>, <code>-W H:MM</code>), SGE
+  (<code>h_vmem</code> per slot, <code>h_rt=HH:MM:SS</code>) and Flux (<code>-t 86400s</code>); they
+  were passed on as given, which PBS, LSF and Flux refuse or misread.
+  New <code>JobResources(workdir=...)</code>: <code>--chdir</code> on Slurm, <code>-cwd</code> on LSF,
+  <code>-wd</code> on SGE, <code>--cwd</code> on Flux, and on PBS the job changes into it
+  itself.  Relative output paths are taken from it everywhere.</li>
+<li><strong><code>job_states</code> on PBS, LSF and SGE</strong>, which answered <code>UNKNOWN</code>: the
+  job's state, and how it ended (<code>COMPLETED</code>, <code>FAILED</code>, <code>CANCELLED</code>,
+  <code>TIMEOUT</code>, <code>OUT_OF_MEMORY</code>). PBS reads <code>qstat -f -x</code>; a queued job's
+  reason is the scheduler's comment.</li>
+<li>PBS: submit options with a one-letter name are qsub options, others
+  resources (<code>-l name=value</code>); they were written as <code>--name value</code>,
+  which qsub refuses.  OpenPBS and current PBS Pro (<code>pbs_version = ...</code>)
+  are no longer taken for Torque (array flag <code>-J</code>).</li>
+<li>LSF and SGE: submit options are written with one dash
+  (<code>-R span[hosts=1]</code>, <code>-app big</code>), as bsub and qsub want; they were
+  written as <code>--R ...</code>.</li>
+<li>SGE: <code>-pe smp N</code> only for more than one CPU; <code>qacct</code> takes a path
+  (<code>SGEExecutor(qacct=...)</code>).</li>
 </ul>
 <h2 id="v261210">v2612.1.0<a class="headerlink" href="#v261210" title="Permanent link">&para;</a></h2>
 <ul>

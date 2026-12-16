@@ -576,6 +576,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#limits-and-the-work-directory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits and the work directory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#custom-command-paths" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1336,19 +1347,78 @@ backend's native vocabulary:</p>
 </table>
 <p>When both the alias and the native key are present, the native key
 wins.</p>
+<h2 id="limits-and-the-work-directory">Limits and the work directory<a class="headerlink" href="#limits-and-the-work-directory" title="Permanent link">&para;</a></h2>
+<p>Give <code>mem</code>, <code>time_limit</code> and <code>workdir</code> once; each backend writes them
+its own way.  Memory is a whole number with an optional unit <code>K</code>, <code>M</code>,
+<code>G</code> or <code>T</code> (powers of 1024; no unit means megabytes).  Time is minutes,
+<code>MM:SS</code>, <code>HH:MM:SS</code>, <code>D-HH</code>, <code>D-HH:MM</code> or <code>D-HH:MM:SS</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">JobResources</span><span class="p">(</span><span class="n">cpus</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">mem</span><span class="o">=</span><span class="s2">"8G"</span><span class="p">,</span> <span class="n">time_limit</span><span class="o">=</span><span class="s2">"1-00:00:00"</span><span class="p">,</span> <span class="n">workdir</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"/work/run"</span><span class="p">))</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Memory</th>
+<th>Time</th>
+<th>Work directory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Slurm</td>
+<td><code>--mem 8G</code></td>
+<td><code>--time 1-00:00:00</code></td>
+<td><code>--chdir /work/run</code></td>
+</tr>
+<tr>
+<td>PBS</td>
+<td><code>-l mem=8gb</code></td>
+<td><code>-l walltime=24:00:00</code></td>
+<td>the job runs <code>cd</code> first (qsub has no option)</td>
+</tr>
+<tr>
+<td>LSF</td>
+<td><code>-M 8GB</code></td>
+<td><code>-W 24:00</code></td>
+<td><code>-cwd /work/run</code></td>
+</tr>
+<tr>
+<td>SGE</td>
+<td><code>-l h_vmem=2G</code> (per slot)</td>
+<td><code>-l h_rt=24:00:00</code></td>
+<td><code>-wd /work/run</code></td>
+</tr>
+<tr>
+<td>Flux</td>
+<td>–</td>
+<td><code>-t 86400s</code></td>
+<td><code>--cwd=/work/run</code></td>
+</tr>
+</tbody>
+</table>
+<p>Amounts are rounded up, never down.  On PBS, LSF and SGE a relative
+<code>output_path</code> or <code>error_path</code> is taken from <code>workdir</code>, as Slurm does;
+otherwise the scheduler would take it from the submitting directory.
+SGE asks for the parallel environment <code>smp</code> only for more than one CPU.
+PBS submit options with a one-letter name are qsub's own options
+(<code>{"p": 10}</code> → <code>-p 10</code>); any other name is a resource
+(<code>{"place": "scatter"}</code> → <code>-l place=scatter</code>).  LSF and SGE take every
+option with one dash (<code>{"R": "span[hosts=1]"}</code> → <code>-R span[hosts=1]</code>,
+<code>{"app": "big"}</code> → <code>-app big</code>); Slurm and Flux their long options
+(<code>{"qos": "express"}</code> → <code>--qos express</code>).</p>
 <h2 id="custom-command-paths">Custom command paths<a class="headerlink" href="#custom-command-paths" title="Permanent link">&para;</a></h2>
 <p>Override scheduler binary paths when they are not on <code>$PATH</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">[executor]</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"qsub-pbs"</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># PBS-specific</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">qsub</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s2">"/opt/pbs/bin/qsub"</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">qdel</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s2">"/opt/pbs/bin/qdel"</span>
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">qstat</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/opt/pbs/bin/qstat"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">[executor]</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"qsub-pbs"</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="c1"># PBS-specific</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">qsub</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s2">"/opt/pbs/bin/qsub"</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">qdel</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s2">"/opt/pbs/bin/qdel"</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">qstat</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"/opt/pbs/bin/qstat"</span>
 </code></pre></div>
 <p>Or via environment variables:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REFLOW_QSUB</span><span class="o">=</span>/opt/pbs/bin/qsub
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REFLOW_QDEL</span><span class="o">=</span>/opt/pbs/bin/qdel
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REFLOW_QSUB</span><span class="o">=</span>/opt/pbs/bin/qsub
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">REFLOW_QDEL</span><span class="o">=</span>/opt/pbs/bin/qdel
 </code></pre></div>
 <h2 id="environment-variables">Environment variables<a class="headerlink" href="#environment-variables" title="Permanent link">&para;</a></h2>
 <p>All config values can be overridden with <code>REFLOW_*</code> environment
@@ -1479,22 +1549,64 @@ run, <code>ENDED</code> once the scheduler no longer holds the job, and <code>UN
 if the command itself failed (scheduler down, command missing).
 reflow treats <code>UNKNOWN</code> as "may still be running" and never acts on
 it.</p>
+<p><code>executor.job_states(job_id)</code> also says how a job ended, in the same
+words on every backend where the scheduler tells: <code>COMPLETED</code>,
+<code>FAILED</code>, <code>CANCELLED</code>, <code>TIMEOUT</code>, <code>OUT_OF_MEMORY</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Command</th>
+<th>How it ended</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Slurm</td>
+<td><code>sacct</code>, then <code>squeue --states=all</code></td>
+<td>Slurm's own state (<code>NODE_FAIL</code>, <code>PREEMPTED</code>, ...)</td>
+</tr>
+<tr>
+<td>PBS</td>
+<td><code>qstat -f -x ID</code></td>
+<td><code>Exit_status</code> and <code>substate</code>; needs <code>job_history_enable</code> on the server</td>
+</tr>
+<tr>
+<td>LSF</td>
+<td><code>bjobs -a -o "stat exit_code exit_reason pend_reason" ID</code></td>
+<td><code>DONE</code>, or the reason of an <code>EXIT</code></td>
+</tr>
+<tr>
+<td>SGE</td>
+<td><code>qstat -j ID</code>, then <code>qacct -j ID</code></td>
+<td><code>failed</code>, <code>exit_status</code>, <code>deleted_by</code>; <code>KILLED</code>, <code>LIMIT_EXCEEDED</code></td>
+</tr>
+<tr>
+<td>Flux</td>
+<td><code>flux jobs -a ID</code></td>
+<td>Flux's result (<code>CANCELED</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>A job the scheduler no longer knows has ended, with no reason.  PBS
+was tried against OpenPBS 23.06; LSF and SGE only against recorded
+output.</p>
 <h2 id="running-scheduler-commands-for-someone-else">Running scheduler commands for someone else<a class="headerlink" href="#running-scheduler-commands-for-someone-else" title="Permanent link">&para;</a></h2>
 <p>Every scheduler command an executor runs (submit, cancel, every state
 query, PBS's <code>qstat --version</code>) goes through one <em>runner</em>, behind an
 optional <em>prefix</em>.  A service that submits on behalf of users can so
 run them as the user, for example with a sudo rule:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reflow.executors.slurm</span><span class="w"> </span><span class="kn">import</span> <span class="n">SlurmExecutor</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">executor</span> <span class="o">=</span> <span class="n">SlurmExecutor</span><span class="p">(</span>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">sbatch</span><span class="o">=</span><span class="s2">"/usr/bin/sbatch"</span><span class="p">,</span>
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">scancel</span><span class="o">=</span><span class="s2">"/usr/bin/scancel"</span><span class="p">,</span>
-<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">squeue</span><span class="o">=</span><span class="s2">"/usr/bin/squeue"</span><span class="p">,</span>
-<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">sacct</span><span class="o">=</span><span class="s2">"/usr/bin/sacct"</span><span class="p">,</span>
-<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="p">)</span>
-<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="n">as_jane</span> <span class="o">=</span> <span class="n">executor</span><span class="o">.</span><span class="n">with_prefix</span><span class="p">([</span><span class="s2">"sudo"</span><span class="p">,</span> <span class="s2">"-n"</span><span class="p">,</span> <span class="s2">"-u"</span><span class="p">,</span> <span class="s2">"jane"</span><span class="p">,</span> <span class="s2">"--"</span><span class="p">])</span>
-<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="n">job_id</span> <span class="o">=</span> <span class="n">as_jane</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span><span class="n">resources</span><span class="p">,</span> <span class="p">[</span><span class="s2">"/sw/bin/plugin-runner"</span><span class="p">,</span> <span class="s2">"--run"</span><span class="p">,</span> <span class="s2">"42"</span><span class="p">])</span>
-<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="n">as_jane</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">job_id</span><span class="p">)</span>   <span class="c1"># runs: sudo -n -u jane -- /usr/bin/scancel &lt;id&gt;</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">reflow.executors.slurm</span><span class="w"> </span><span class="kn">import</span> <span class="n">SlurmExecutor</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">executor</span> <span class="o">=</span> <span class="n">SlurmExecutor</span><span class="p">(</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">sbatch</span><span class="o">=</span><span class="s2">"/usr/bin/sbatch"</span><span class="p">,</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">scancel</span><span class="o">=</span><span class="s2">"/usr/bin/scancel"</span><span class="p">,</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">squeue</span><span class="o">=</span><span class="s2">"/usr/bin/squeue"</span><span class="p">,</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">sacct</span><span class="o">=</span><span class="s2">"/usr/bin/sacct"</span><span class="p">,</span>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="p">)</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="n">as_jane</span> <span class="o">=</span> <span class="n">executor</span><span class="o">.</span><span class="n">with_prefix</span><span class="p">([</span><span class="s2">"sudo"</span><span class="p">,</span> <span class="s2">"-n"</span><span class="p">,</span> <span class="s2">"-u"</span><span class="p">,</span> <span class="s2">"jane"</span><span class="p">,</span> <span class="s2">"--"</span><span class="p">])</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="n">job_id</span> <span class="o">=</span> <span class="n">as_jane</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span><span class="n">resources</span><span class="p">,</span> <span class="p">[</span><span class="s2">"/sw/bin/plugin-runner"</span><span class="p">,</span> <span class="s2">"--run"</span><span class="p">,</span> <span class="s2">"42"</span><span class="p">])</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="n">as_jane</span><span class="o">.</span><span class="n">cancel</span><span class="p">(</span><span class="n">job_id</span><span class="p">)</span>   <span class="c1"># runs: sudo -n -u jane -- /usr/bin/scancel &lt;id&gt;</span>
 </code></pre></div>
 <ul>
 <li><code>with_prefix</code> returns a cheap copy; nothing is queried again (PBS keeps
@@ -1518,7 +1630,7 @@ run them as the user, for example with a sudo rule:</p>
 </ul>
 <p>The executor methods are synchronous.  From async code, call them in a
 thread:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">job_id</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">as_jane</span><span class="o">.</span><span class="n">submit</span><span class="p">,</span> <span class="n">resources</span><span class="p">,</span> <span class="n">command</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">job_id</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">as_jane</span><span class="o">.</span><span class="n">submit</span><span class="p">,</span> <span class="n">resources</span><span class="p">,</span> <span class="n">command</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="array-index-resolution">Array index resolution<a class="headerlink" href="#array-index-resolution" title="Permanent link">&para;</a></h2>
 <p>Inside a running array job, each scheduler sets a different
@@ -1565,17 +1677,17 @@ element.  If that becomes a problem, split the work into waves with
 <code>max_submit_jobs</code>.</p>
 <h2 id="the-localexecutor">The <code>LocalExecutor</code><a class="headerlink" href="#the-localexecutor" title="Permanent link">&para;</a></h2>
 <p>For testing without a scheduler, use the local executor:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">run</span> <span class="o">=</span> <span class="n">wf</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span><span class="n">run_dir</span><span class="o">=</span><span class="s2">"/tmp/test"</span><span class="p">,</span> <span class="n">executor</span><span class="o">=</span><span class="s2">"local"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="s2">"2025-01-01"</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">run</span> <span class="o">=</span> <span class="n">wf</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span><span class="n">run_dir</span><span class="o">=</span><span class="s2">"/tmp/test"</span><span class="p">,</span> <span class="n">executor</span><span class="o">=</span><span class="s2">"local"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="s2">"2025-01-01"</span><span class="p">)</span>
 </code></pre></div>
 <p>It runs tasks as local subprocesses.  Array jobs execute sequentially.</p>
 <h2 id="dispatch-job-resources">Dispatch job resources<a class="headerlink" href="#dispatch-job-resources" title="Permanent link">&para;</a></h2>
 <p>The internal dispatch/coordinator job has its own resource defaults:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">[dispatch]</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">cpus</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">time</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"00:10:00"</span>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">mem</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s2">"1G"</span>
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="n">partition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"my_partition"</span>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">account</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="s2">"my_account"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="k">[dispatch]</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">cpus</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">time</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"00:10:00"</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">mem</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="s2">"1G"</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="n">partition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"my_partition"</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="n">account</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="s2">"my_account"</span>
 </code></pre></div>
 
 
