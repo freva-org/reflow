@@ -1021,8 +1021,45 @@
 </code></pre></div>
 <h2 id="running-tests">Running tests<a class="headerlink" href="#running-tests" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pytest<span class="w"> </span>-v<span class="w"> </span>tests/
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>tox<span class="w"> </span>-e<span class="w"> </span><span class="nb">test</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>tox<span class="w"> </span>-e<span class="w"> </span><span class="nb">test</span><span class="w">          </span><span class="c1"># with coverage; fails below 97 %</span>
 </code></pre></div>
+<p>The tests are laid out like <code>src/reflow/</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tests/executors/test_&lt;backend&gt;.py</code></td>
+<td>everything about one scheduler: its submit command, how it answers <code>job_state</code>, <code>job_status</code> and <code>job_states</code></td>
+</tr>
+<tr>
+<td><code>tests/executors/test_portability.py</code></td>
+<td>what must hold on every scheduler alike, one table per property: options, dependencies, dry runs, the runner and prefix, cancelling</td>
+</tr>
+<tr>
+<td><code>tests/executors/test_base.py</code></td>
+<td><code>run_cmd</code>, <code>JobResources</code>, the <code>Executor</code> base class, picking an executor</td>
+</tr>
+<tr>
+<td><code>tests/workflow/</code></td>
+<td>defining workflows, parameters, submitting runs, dispatch, <code>run_local</code>, the cache, claims, reconciliation</td>
+</tr>
+<tr>
+<td><code>tests/test_*.py</code></td>
+<td>the store, results, manifest, configuration, the command line, signals, DAG rendering</td>
+</tr>
+</tbody>
+</table>
+<p>Shared helpers are in <code>tests/helpers.py</code>: <code>result()</code> (what a scheduler
+command printed), <code>Scripted</code> (a runner that answers each command with the
+next scripted answer), <code>FakeExecutor</code>, <code>new_store()</code>. Fixtures are in
+<code>tests/conftest.py</code>. Fake the scheduler with a <code>Scripted</code> runner
+(<code>SlurmExecutor(runner=Scripted(result("123")))</code>), not by patching
+<code>run_cmd</code>.</p>
 <h2 id="linting-and-type-checking">Linting and type checking<a class="headerlink" href="#linting-and-type-checking" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>ruff<span class="w"> </span>check<span class="w"> </span>src/
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>mypy<span class="w"> </span>src/reflow
