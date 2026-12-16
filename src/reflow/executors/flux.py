@@ -25,6 +25,7 @@ from typing import Any
 
 from ..config import Config
 from . import ElementState, Executor, JobResources, JobStates, JobStatus, summarise
+from .units import seconds
 from .util import ExecutorError, Runner
 
 # Executor._run looks run_cmd up in this module, so tests can patch it.
@@ -317,8 +318,10 @@ class FluxExecutor(Executor):
             "--cores",
             str(resources.cpus),
             "-t",
-            resources.time_limit,
+            f"{seconds(resources.time_limit)}s",  # Flux standard duration
         ]
+        if resources.workdir is not None:
+            parts.append(f"--cwd={resources.workdir}")
 
         # Flux doesn't have a direct --mem flag; memory is typically
         # controlled via the resource spec.  Pass it as an attribute

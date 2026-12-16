@@ -23,7 +23,8 @@ import sys
 from collections.abc import Sequence
 
 from ..config import Config
-from . import ElementState, Executor, JobResources, JobStatus
+from . import ElementState, Executor, JobResources, JobStates, JobStatus
+from .units import hms, memory_in
 from .util import ExecutorError, Runner
 
 # Executor._run looks run_cmd up in this module, so tests can patch it.
@@ -57,7 +58,7 @@ class SGEExecutor(Executor):
 
     array_index_env_var: str = "SGE_TASK_ID"
     _internal_keys: frozenset[str] = frozenset(
-        {"python", "qsub", "qdel", "qstat", "mode"}
+        {"python", "qsub", "qdel", "qstat", "qacct", "mode"}
     )
     # SGE calls it "queue"; accept "partition" from Slurm users.
     # Also normalize Slurm-style "dependency" to SGE's "hold_jid".
@@ -74,11 +75,13 @@ class SGEExecutor(Executor):
         *,
         runner: Runner | None = None,
         prefix: Sequence[str] = (),
+        qacct: str = "qacct",
     ) -> None:
         self.mode = mode
         self.qsub = qsub
         self.qdel = qdel
         self.qstat = qstat
+        self.qacct = qacct
         super().__init__(python=python, config=config, runner=runner, prefix=prefix)
 
     @classmethod
@@ -170,7 +173,7 @@ class SGEExecutor(Executor):
         """Fall back to qacct for completed jobs."""
         try:
             output = self._run(
-                ["qacct", "-j", job_id],
+                [self.qacct, "-j", job_id],
             ).stdout
         except (ExecutorError, FileNotFoundError):
             return None
@@ -178,6 +181,30 @@ class SGEExecutor(Executor):
         if m is not None:
             return "COMPLETED" if m.group(1) == "0" else "FAILED"
         return "COMPLETED"
+
+    def job_states(self, job_id: str) -> JobStates:
+        """Ask ``qstat -j``, then ``qacct -j``, how *job_id* stands or ended.
+
+        While the job is in the queue, ``qstat -j`` says whether it runs.
+        Once it has left, the accounting file says how it ended:
+        ``COMPLETED``, ``FAILED`` (non-zero exit), ``CANCELLED``
+        (``deleted_by``), ``KILLED`` (by a signal) or ``LIMIT_EXCEEDED``
+        (``h_rt``, ``h_cpu`` or ``h_vmem``). Until the record is written,
+        or for a job deleted before it ran, the job has ended, how is
+        unknown. Not tried on a real Grid Engine.
+        """
+        if job_id == "DRYRUN":
+            return JobStates()
+        live = self.job_status(job_id)
+        if live.status is not JobStatus.ENDED:
+            return JobStates({None: live} if live.active else {})
+        try:
+            output = self._run([self.qacct, "-j", job_id], check=False)
+        except OSError:
+            return JobStates({None: ElementState(JobStatus.ENDED)})
+        if output.returncode != 0:
+            return JobStates({None: ElementState(JobStatus.ENDED)})
+        return JobStates({None: sge_outcome(qacct_fields(output.stdout))})
 
     def dependency_options(self, job_ids: list[str]) -> dict[str, str]:
         """SGE dependency: ``-hold_jid ID1,ID2``."""
@@ -192,27 +219,27 @@ class SGEExecutor(Executor):
         resources: JobResources,
         command: list[str],
     ) -> list[str]:
-        parts: list[str] = [
-            self.qsub,
-            "-N",
-            resources.job_name,
-            "-pe",
-            "smp",
-            str(resources.cpus),
-            "-l",
-            f"h_rt={resources.time_limit}",
-            "-l",
-            f"h_vmem={resources.mem}",
-            "-cwd",
-            "-V",  # Export current environment.
-        ]
+        parts: list[str] = [self.qsub, "-N", resources.job_name]
+        if resources.cpus > 1:
+            # A parallel environment named smp must exist for more than one.
+            parts.extend(["-pe", "smp", str(resources.cpus)])
+        per_slot = memory_in(resources.mem, _SGE_MEMORY_UNITS, per=resources.cpus)
+        parts.extend(["-l", f"h_rt={hms(resources.time_limit)}"])
+        parts.extend(["-l", f"h_vmem={per_slot}"])  # h_vmem is per slot
+        if resources.workdir is not None:
+            parts.extend(["-wd", str(resources.workdir)])
+        else:
+            parts.append("-cwd")
+        parts.append("-V")  # Export current environment.
         if resources.array:
             # SGE array: -t 0-9 or -t 1,3,7
             parts.extend(["-t", resources.array])
-        if resources.output_path is not None:
-            parts.extend(["-o", str(resources.output_path)])
-        if resources.error_path is not None:
-            parts.extend(["-e", str(resources.error_path)])
+        output = resources.in_workdir(resources.output_path)
+        error = resources.in_workdir(resources.error_path)
+        if output is not None:
+            parts.extend(["-o", str(output)])
+        if error is not None:
+            parts.extend(["-e", str(error)])
 
         for key, value in self._normalize_options(resources.submit_options).items():
             if key == "hold_jid":
@@ -229,10 +256,51 @@ class SGEExecutor(Executor):
                     raw = raw[len("afterany:") :]
                 parts.extend(["-hold_jid", raw.replace(":", ",")])
             else:
-                parts.extend(self._render_submit_option(key, value))
+                parts.extend(self._render_dash_option(key, value))
 
         # SGE executes a script, not a wrapped command.
         # Use -b y (binary mode) to run an inline command.
         parts.extend(["-b", "y"])
         parts.append(shlex.join(command))
         return parts
+
+
+#: qsub's memory units, in KiB.
+_SGE_MEMORY_UNITS = {"K": 1, "M": 1024, "G": 1024**2}
+
+
+def qacct_fields(text: str) -> dict[str, str]:
+    """Return the fields of the last record in ``qacct -j`` output."""
+    fields: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("====="):
+            fields = {}  # a job run more than once: keep the last record
+            continue
+        name, _, value = line.strip().partition(" ")
+        if name:
+            fields[name] = value.strip()
+    return fields
+
+
+def sge_outcome(fields: dict[str, str]) -> ElementState:
+    """How a job ended, from its accounting record's *fields*.
+
+    >>> sge_outcome({"failed": "0", "exit_status": "0"}).reason
+    'COMPLETED'
+    >>> sge_outcome({"failed": "37  : h_rt limit", "exit_status": "137"}).reason
+    'LIMIT_EXCEEDED'
+    """
+    failed = fields.get("failed", "0").split(":", 1)[0].strip()
+    exit_status = fields.get("exit_status", "0").strip()
+    deleted_by = fields.get("deleted_by", "").strip()
+    if deleted_by and deleted_by.upper() != "NONE":
+        reason = "CANCELLED"
+    elif failed == "37":
+        reason = "LIMIT_EXCEEDED"
+    elif failed == "100":
+        reason = "KILLED"
+    elif failed == "0" and exit_status == "0":
+        reason = "COMPLETED"
+    else:
+        reason = "FAILED"
+    return ElementState(JobStatus.ENDED, reason)
