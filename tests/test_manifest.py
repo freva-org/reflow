@@ -1,4 +1,4 @@
-"""test_manifest.py - refactored reflow tests."""
+"""The manifest codec, descriptions, and the state enums."""
 
 from __future__ import annotations
 
@@ -13,10 +13,10 @@ from reflow import (
     TaskState,
 )
 from reflow._types import TaskState as TS
-from reflow.config import _rosetta_stone
 from reflow.manifest import (
     DEFAULT_CODEC,
     CliParamDescription,
+    ManifestCodec,
     TaskDescription,
     WorkflowDescription,
     canonical_manifest_dumps,
@@ -25,12 +25,10 @@ from reflow.manifest import (
 )
 from reflow.stores.records import RunRecord
 
-# ═══════════════════════════════════════════════════════════════════════════
-# _types.py
-# ═══════════════════════════════════════════════════════════════════════════
 
+class TestCodec:
+    """Encoding and decoding values."""
 
-class TestManifestCodecPrimitives:
     def test_none(self) -> None:
         assert DEFAULT_CODEC.dump_value(None) is None
         assert DEFAULT_CODEC.load_value(None) is None
@@ -54,8 +52,6 @@ class TestManifestCodecPrimitives:
         dumped = DEFAULT_CODEC.dump_value(val)
         assert DEFAULT_CODEC.load_value(dumped) == val
 
-
-class TestManifestCodecSpecialTypes:
     def test_path_roundtrip(self) -> None:
         p = Path("/scratch/data/test.nc")
         dumped = DEFAULT_CODEC.dump_value(p)
@@ -101,8 +97,6 @@ class TestManifestCodecSpecialTypes:
         assert isinstance(loaded, RunRecord)
         assert loaded.run_id == "r1"
 
-
-class TestManifestCodecErrors:
     def test_non_string_dict_key_raises(self) -> None:
         with pytest.raises(TypeError, match="string keys"):
             DEFAULT_CODEC.dump_value({1: "bad"})
@@ -120,8 +114,6 @@ class TestManifestCodecErrors:
         with pytest.raises(TypeError, match="Unsupported manifest payload"):
             DEFAULT_CODEC.load_value(object())
 
-
-class TestManifestCodecDumpsLoads:
     def test_dumps_loads_roundtrip(self) -> None:
         val = {"key": [1, Path("/a"), None]}
         s = DEFAULT_CODEC.dumps(val)
@@ -147,7 +139,9 @@ class TestManifestCodecDumpsLoads:
         assert manifest_loads(s) == 42
 
 
-class TestManifestDescriptions:
+class TestDescriptions:
+    """Parameters, tasks and workflows as manifests."""
+
     def test_cli_param_to_manifest(self) -> None:
         desc = CliParamDescription(
             name="start",
@@ -192,7 +186,9 @@ class TestManifestDescriptions:
         assert d["schema_version"] == 1
 
 
-class TestTaskStateEnumHelpers:
+class TestStates:
+    """Task and run states."""
+
     def test_terminal_states(self) -> None:
         terminal = TS.terminal()
         assert TS.SUCCESS in terminal
@@ -225,8 +221,6 @@ class TestTaskStateEnumHelpers:
         assert TS.PENDING.value == "PENDING"
         assert str(TS.PENDING) == "TaskState.PENDING"
 
-
-class TestRunStateEnum:
     def test_values(self) -> None:
         assert RunState.RUNNING.value == "RUNNING"
         assert RunState.SUCCESS.value == "SUCCESS"
@@ -234,14 +228,29 @@ class TestRunStateEnum:
         assert RunState.CANCELLED.value == "CANCELLED"
 
 
-class TestRosettaStone:
-    def test_sbatch_keys(self) -> None:
-        assert _rosetta_stone("sbatch", "partition") == "partition"
-        assert _rosetta_stone("sbatch", "account") == "account"
+class TestTypesThatCantBeImported:
+    """Values of classes the reader can't import come back as plain data."""
 
-    def test_dry_run_falls_back_to_sbatch(self) -> None:
-        assert _rosetta_stone("dry-run", "partition") == "partition"
+    def test_enum_and_dataclass_defined_in_a_function(self) -> None:
+        import enum
+        from dataclasses import dataclass
 
-    def test_unknown_key_raises(self) -> None:
-        with pytest.raises(KeyError):
-            _rosetta_stone("sbatch", "nonexistent_key")
+        class Colour(enum.Enum):
+            RED = "red"
+
+        @dataclass
+        class Point:
+            x: int
+
+        assert DEFAULT_CODEC.loads(DEFAULT_CODEC.dumps(Colour.RED)) == "red"
+        assert DEFAULT_CODEC.loads(DEFAULT_CODEC.dumps(Point(1))) == {"x": 1}
+
+    def test_a_field_of_the_wrong_type(self) -> None:
+        with pytest.raises(TypeError, match="'value' must be list"):
+            DEFAULT_CODEC.load_value(
+                {"__reflow_manifest__": True, "type": "tuple", "value": "x"}
+            )
+
+    def test_a_name_that_is_not_a_class(self) -> None:
+        assert ManifestCodec._import_type("os.path.join") is None
+        assert ManifestCodec._import_type("no_such_module.Thing") is None

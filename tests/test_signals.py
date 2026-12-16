@@ -1,4 +1,4 @@
-"""test_misc.py - refactored reflow tests."""
+"""Signals, graceful shutdown, and the version."""
 
 from __future__ import annotations
 
@@ -13,12 +13,10 @@ from reflow import (
 from reflow.cli import build_parser
 from reflow.signals import TaskInterrupted, graceful_shutdown
 
-# ═══════════════════════════════════════════════════════════════════════════
-# _types.py
-# ═══════════════════════════════════════════════════════════════════════════
-
 
 class TestSignals:
+    """TaskInterrupted and graceful shutdown."""
+
     def test_task_interrupted(self) -> None:
         import signal as sig
 
@@ -49,8 +47,6 @@ class TestSignals:
         assert sig.getsignal(sig.SIGTERM) is old_term
         assert sig.getsignal(sig.SIGINT) is old_int
 
-
-class TestSignalsExtended:
     def test_task_interrupted_attributes(self) -> None:
         from reflow.signals import TaskInterrupted
 
@@ -59,8 +55,21 @@ class TestSignalsExtended:
         assert exc.signal_name == "SIGINT"
         assert "SIGINT" in str(exc)
 
+    def test_sigterm_raises_task_interrupted(self) -> None:
+        """_signal_handler (line 48) is hit when SIGTERM fires inside the context."""
+        import os
+        import signal as sig
+
+        with pytest.raises(TaskInterrupted) as exc_info:
+            with graceful_shutdown():
+                os.kill(os.getpid(), sig.SIGTERM)
+
+        assert exc_info.value.signal_number == sig.SIGTERM
+
 
 class TestVersion:
+    """The version, in Python and on the command line."""
+
     def test_version_exists(self) -> None:
         import reflow
 
@@ -78,16 +87,3 @@ class TestVersion:
         # --version should be a recognised option
         help_text = parser.format_help()
         assert "--version" in help_text
-
-
-class TestGracefulShutdownSignal:
-    def test_sigterm_raises_task_interrupted(self) -> None:
-        """_signal_handler (line 48) is hit when SIGTERM fires inside the context."""
-        import os
-        import signal as sig
-
-        with pytest.raises(TaskInterrupted) as exc_info:
-            with graceful_shutdown():
-                os.kill(os.getpid(), sig.SIGTERM)
-
-        assert exc_info.value.signal_number == sig.SIGTERM

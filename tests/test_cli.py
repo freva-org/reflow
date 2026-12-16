@@ -1,4 +1,4 @@
-"""test_cli.py - refactored reflow tests."""
+"""The command line: parsing, commands, run selection, DAG output."""
 
 from __future__ import annotations
 
@@ -13,21 +13,283 @@ from reflow import (
     Param,
     Result,
     RunDir,
+    RunState,
+    TaskState,
     Workflow,
 )
 from reflow.cli import build_parser, parse_args, run_command
 from reflow.stores.sqlite import SqliteStore
 
-# ═══════════════════════════════════════════════════════════════════════════
-# Coverage: _dispatch.py  (dispatch loop, resolve, fan-out, finalize)
-# ═══════════════════════════════════════════════════════════════════════════
-
-# ═══════════════════════════════════════════════════════════════════════════
-# _types.py
-# ═══════════════════════════════════════════════════════════════════════════
+from .helpers import new_store
 
 
-class TestCLICommands:
+def _make_simple_wf(name: str = "test") -> Workflow:
+    wf = Workflow(name)
+
+    @wf.job()
+    def step_a(
+        x: Annotated[str, Param(help="input")],
+        run_dir: RunDir = RunDir(),
+    ) -> str:
+        return x.upper()
+
+    return wf
+
+
+def _make_array_wf() -> Workflow:
+    wf = Workflow("arraywf")
+
+    @wf.job()
+    def produce(
+        x: Annotated[str, Param(help="input")],
+        run_dir: RunDir = RunDir(),
+    ) -> list[str]:
+        return [f"{x}_{i}" for i in range(5)]
+
+    @wf.job(array=True)
+    def consume(
+        item: Annotated[str, Result(step="produce")],
+        run_dir: RunDir = RunDir(),
+    ) -> str:
+        return item.upper()
+
+    return wf
+
+
+class TestParser:
+    """Building and parsing the command line."""
+
+    @staticmethod
+    def _make_wf() -> Workflow:
+        wf = Workflow("cli_test")
+
+        @wf.job()
+        def prepare(
+            start: Annotated[str, Param(help="Start")],
+            model: Annotated[Literal["era5", "icon"], Param(help="Model")] = "era5",
+            run_dir: RunDir = RunDir(),
+        ) -> list[str]:
+            return []
+
+        @wf.array_job()
+        def convert(
+            item: Annotated[str, Result(step="prepare")],
+            bucket: Annotated[str, Param(help="B")],
+        ) -> str:
+            return item
+
+        return wf
+
+    def test_parser_builds(self) -> None:
+
+        assert build_parser(self._make_wf()).prog == "cli_test"
+
+    def test_submit_parses(self) -> None:
+
+        args = build_parser(self._make_wf()).parse_args(
+            [
+                "submit",
+                "--run-dir",
+                "/tmp",
+                "--start",
+                "2025-01-01",
+                "--bucket",
+                "b",
+                "--model",
+                "icon",
+            ]
+        )
+        assert args.start == "2025-01-01"
+        assert args.model == "icon"
+
+    def test_literal_choices_enforced(self) -> None:
+
+        with pytest.raises(SystemExit):
+            build_parser(self._make_wf()).parse_args(
+                [
+                    "submit",
+                    "--run-dir",
+                    "/tmp",
+                    "--start",
+                    "x",
+                    "--bucket",
+                    "b",
+                    "--model",
+                    "invalid",
+                ]
+            )
+
+    def test_hidden_commands(self) -> None:
+
+        wf = self._make_wf()
+        assert "dispatch" not in build_parser(wf).format_help()
+        args = parse_args(wf, ["dispatch", "--run-id", "x", "--run-dir", "/tmp"])
+        assert args._command == "dispatch"
+
+    def test_describe_command(self) -> None:
+
+        wf = self._make_wf()
+        args = parse_args(wf, ["describe"])
+        assert args._command == "describe"
+
+    @staticmethod
+    def _make_small_wf() -> Workflow:
+        wf = Workflow("cli_ext")
+
+        @wf.job()
+        def task_a(
+            x: Annotated[str, Param(help="X")],
+            run_dir: RunDir = RunDir(),
+        ) -> str:
+            return "ok"
+
+        return wf
+
+    def test_dag_command(self, capsys: pytest.CaptureFixture[str]) -> None:
+
+        wf = self._make_small_wf()
+        args = parse_args(wf, ["dag"])
+        rc = run_command(wf, args)
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "task_a" in out
+
+    def test_describe_prints_the_manifest(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+
+        wf = self._make_small_wf()
+        args = parse_args(wf, ["describe"])
+        rc = run_command(wf, args)
+        assert rc == 0
+        out = capsys.readouterr().out
+        manifest = json.loads(out)
+        assert manifest["name"] == "cli_ext"
+
+    def test_worker_parser_builds(self) -> None:
+
+        wf = self._make_small_wf()
+        args = parse_args(
+            wf,
+            [
+                "worker",
+                "--run-id",
+                "r1",
+                "--run-dir",
+                "/tmp",
+                "--task",
+                "task_a",
+            ],
+        )
+        assert args._command == "worker"
+        assert args.task == "task_a"
+
+    def test_worker_parser_with_index(self) -> None:
+
+        wf = self._make_small_wf()
+        args = parse_args(
+            wf,
+            [
+                "worker",
+                "--run-id",
+                "r1",
+                "--run-dir",
+                "/tmp",
+                "--task",
+                "t",
+                "--index",
+                "3",
+            ],
+        )
+        assert args.index == 3
+
+    def test_dispatch_parser_with_verify(self) -> None:
+
+        wf = self._make_small_wf()
+        args = parse_args(
+            wf,
+            [
+                "dispatch",
+                "--run-id",
+                "r1",
+                "--run-dir",
+                "/tmp",
+                "--verify",
+            ],
+        )
+        assert args.verify is True
+
+    def test_main_version_flag(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from reflow.cli import main
+
+        monkeypatch.setattr("sys.argv", ["reflow", "--version"])
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 0
+        assert capsys.readouterr().out.strip().startswith("reflow")
+
+    def test_main_no_args_prints_message(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from reflow.cli import main
+
+        monkeypatch.setattr("sys.argv", ["reflow"])
+        with pytest.raises(SystemExit) as exc_info:
+            main()
+        assert exc_info.value.code == 1
+        assert "not yet implemented" in capsys.readouterr().out
+
+    def test_parse_args_defaults_to_sys_argv(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+
+        from reflow import Workflow
+
+        wf = Workflow("wf")
+
+        @wf.job()
+        def task(x: Annotated[str, Param(help="X")]) -> str:
+            return x
+
+        monkeypatch.setattr("sys.argv", ["wf", "dag"])
+        args = parse_args(wf, None)
+        assert args._command == "dag"
+
+    def test_workflow_cli_method(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+
+        from reflow import Workflow
+
+        wf = Workflow("wf")
+
+        @wf.job()
+        def task(x: Annotated[str, Param(help="X")]) -> str:
+            return x
+
+        rc = wf.cli(["dag"])
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert "task" in out or "wf" in out
+
+    def test_arg_formatter_fallback(self) -> None:
+        """When rich_argparse is unavailable the plain HelpFormatter is used."""
+        import importlib
+        import sys
+
+        with patch.dict(sys.modules, {"rich_argparse": None}):
+            import reflow.cli as cli_mod
+
+            importlib.reload(cli_mod)
+            assert cli_mod.ArgFormatter is not None
+        importlib.reload(cli_mod)  # restore
+
+
+class TestCommands:
+    """submit, runs, status, cancel, retry, dispatch, worker."""
+
     @staticmethod
     def _make_wf() -> Workflow:
         wf = Workflow("cli_test")
@@ -108,8 +370,399 @@ class TestCLICommands:
         out = capsys.readouterr().out
         assert "Created run" in out or "cli_test" in out
 
+    def _wf(self) -> Workflow:
 
-class TestCLIForceFlags:
+        from reflow import Workflow
+
+        wf = Workflow("wf")
+
+        @wf.job()
+        def task(x: Annotated[str, Param(help="X")]) -> str:
+            return x
+
+        return wf
+
+    def test_retry_command(self, tmp_path: Path) -> None:
+        from reflow.cli import parse_args, run_command
+        from reflow.executors.util import CommandResult
+        from reflow.stores.sqlite import SqliteStore
+
+        wf = self._wf()
+        store_path = str(tmp_path / "db.sqlite")
+        with SqliteStore(store_path) as st:
+            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="v")
+            run_id = run.run_id
+            row = st.get_task_instance(run_id, "task", None)
+            st.update_task_failed(int(row["id"]), "simulated error")
+
+        # retry calls _submit_dispatch → sbatch; mock run_cmd to avoid it
+        fake_result = CommandResult(
+            cmd=[], stdout="dry-run-job-1", stderr="", returncode=0
+        )
+        with patch("reflow.executors.slurm.run_cmd", return_value=fake_result):
+            args = parse_args(wf, ["retry", run_id, "--store-path", store_path])
+            rc = run_command(wf, args)
+        assert rc == 0
+
+    def test_dispatch_command(self, tmp_path: Path) -> None:
+        from reflow.stores.sqlite import SqliteStore
+
+        wf = self._wf()
+        store_path = str(tmp_path / "db.sqlite")
+        with SqliteStore(store_path) as st:
+            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="v")
+            run_id = run.run_id
+
+        # dispatch is a hidden command; uses --run-id, resolves run_dir from store
+        args = parse_args(
+            wf,
+            [
+                "dispatch",
+                "--run-id",
+                run_id,
+                "--store-path",
+                store_path,
+            ],
+        )
+        rc = run_command(wf, args)
+        assert rc == 0
+
+    def test_worker_command(self, tmp_path: Path) -> None:
+        from reflow.stores.sqlite import SqliteStore
+
+        wf = self._wf()
+        store_path = str(tmp_path / "db.sqlite")
+        with SqliteStore(store_path) as st:
+            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="hi")
+            run_id = run.run_id
+
+        args = parse_args(
+            wf,
+            [
+                "worker",
+                "--run-id",
+                run_id,
+                "--run-dir",
+                str(tmp_path / "r"),
+                "--task",
+                "task",
+                "--store-path",
+                store_path,
+            ],
+        )
+        rc = run_command(wf, args)
+        assert rc == 0
+
+    def test_runs_command_empty(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+
+        wf = self._wf()
+        store_path = str(tmp_path / "db.sqlite")
+        args = parse_args(wf, ["runs", "--store-path", store_path])
+        rc = run_command(wf, args)
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert "No runs found" in out
+
+    def test_status_with_task_filter_shows_instances(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+
+        from reflow import Workflow
+        from reflow.stores.sqlite import SqliteStore
+
+        wf = Workflow("wf")
+
+        @wf.job()
+        def task(x: Annotated[str, Param(help="X")]) -> str:
+            return x
+
+        store_path = str(tmp_path / "db.sqlite")
+        with SqliteStore(store_path) as st:
+            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="hello")
+            run_id = run.run_id
+
+        args = parse_args(
+            wf,
+            [
+                "status",
+                run_id,
+                "--store-path",
+                store_path,
+                "--task",
+                "task",
+            ],
+        )
+        rc = run_command(wf, args)
+        out = capsys.readouterr().out
+        assert rc == 0
+        assert "task" in out
+
+    def _setup_failed_run(self, tmp_path: Path) -> tuple[Workflow, SqliteStore]:
+        wf = _make_array_wf()
+        store = new_store(tmp_path)
+        store.insert_run("r1", "arraywf", "", {})
+        # produce succeeds
+        pid = store.insert_task_instance("r1", "produce", None, TaskState.SUBMITTED, {})
+        store.update_task_success(pid, ["a", "b", "c", "d", "e"])
+        # consume: 3 succeed, 2 fail
+        for i in range(3):
+            cid = store.insert_task_instance(
+                "r1", "consume", i, TaskState.SUBMITTED, {}
+            )
+            store.update_task_success(cid, f"OUT_{i}")
+        for i in range(3, 5):
+            cid = store.insert_task_instance(
+                "r1", "consume", i, TaskState.SUBMITTED, {}
+            )
+            store.update_task_failed(
+                cid,
+                f"Traceback (most recent call last):\n"
+                f'  File "worker.py", line 42\n'
+                f"RuntimeError: element {i} failed",
+            )
+        return wf, store
+
+    def test_status_shows_failed_indices(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf, store = self._setup_failed_run(tmp_path)
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(wf, ["status", "r1", "--store-path", str(store.path)])
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        assert "[3]" in out
+        assert "[4]" in out
+        assert "FAILED" in out
+        # Without --errors, traceback should NOT appear
+        assert "RuntimeError" not in out
+
+    def test_status_errors_shows_traceback(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf, store = self._setup_failed_run(tmp_path)
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(
+            wf, ["status", "r1", "--errors", "--store-path", str(store.path)]
+        )
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        assert "RuntimeError: element 3 failed" in out
+        assert "RuntimeError: element 4 failed" in out
+
+    def test_status_long_traceback_truncated(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf = _make_simple_wf()
+        store = new_store(tmp_path)
+        store.insert_run("r1", "test", "", {})
+        iid = store.insert_task_instance("r1", "step_a", None, TaskState.SUBMITTED, {})
+        # Create a traceback longer than 15 lines
+        long_tb = "\n".join(f"  line {i}: something" for i in range(30))
+        store.update_task_failed(iid, long_tb)
+
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(
+            wf, ["status", "r1", "--errors", "--store-path", str(store.path)]
+        )
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        assert "more lines" in out
+
+    def test_status_json_includes_failed_instances(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf, store = self._setup_failed_run(tmp_path)
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(
+            wf, ["status", "r1", "--json", "--store-path", str(store.path)]
+        )
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        data = json.loads(out)
+        assert "failed_instances" in data
+        assert len(data["failed_instances"]) == 2
+
+
+class TestRunsAndCancel:
+    """Choosing runs to list or cancel."""
+
+    def _setup(self, tmp_path: Path) -> tuple[Workflow, SqliteStore]:
+        wf = _make_simple_wf()
+        store = new_store(tmp_path)
+        for i in range(25):
+            store.insert_run(f"run-{i:03d}", "test", "", {})
+        return wf, store
+
+    def test_runs_default_last_20(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf, store = self._setup(tmp_path)
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(wf, ["runs", "--store-path", str(store.path)])
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        # Should show 20 runs + the hint line
+        run_lines = [l for l in out.splitlines() if l.strip().startswith("run-")]
+        assert len(run_lines) == 20
+        assert "--all" in out
+
+    def test_runs_all_flag(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf, store = self._setup(tmp_path)
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(wf, ["runs", "--all", "--store-path", str(store.path)])
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        run_lines = [l for l in out.splitlines() if l.strip().startswith("run-")]
+        assert len(run_lines) == 25
+
+    def test_runs_last_n(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf, store = self._setup(tmp_path)
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(wf, ["runs", "--last", "5", "--store-path", str(store.path)])
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        run_lines = [l for l in out.splitlines() if l.strip().startswith("run-")]
+        assert len(run_lines) == 5
+
+    def test_runs_status_filter(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf = _make_simple_wf()
+        store = new_store(tmp_path)
+        store.insert_run("r-ok", "test", "", {})
+        store.insert_run("r-fail", "test", "", {})
+        store.update_run_status("r-fail", RunState.FAILED)
+
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(
+            wf, ["runs", "--status", "FAILED", "--store-path", str(store.path)]
+        )
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        assert "r-fail" in out
+        assert "r-ok" not in out
+
+    def test_cancel_multiple_ids_with_yes(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf = _make_simple_wf()
+        store = new_store(tmp_path)
+        store.insert_run("r1", "test", "", {})
+        store.insert_run("r2", "test", "", {})
+        store.insert_task_instance("r1", "step_a", None, TaskState.SUBMITTED, {})
+        store.insert_task_instance("r2", "step_a", None, TaskState.SUBMITTED, {})
+
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(
+            wf, ["cancel", "r1", "r2", "--yes", "--store-path", str(store.path)]
+        )
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        assert "2" in out  # "Cancelled 2 task instance(s)"
+
+    def test_cancel_single_id_no_prompt(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf = _make_simple_wf()
+        store = new_store(tmp_path)
+        store.insert_run("r1", "test", "", {})
+        store.insert_task_instance("r1", "step_a", None, TaskState.SUBMITTED, {})
+
+        from reflow.cli import parse_args, run_command
+
+        # Single ID should not prompt even without --yes
+        args = parse_args(wf, ["cancel", "r1", "--store-path", str(store.path)])
+        with patch("reflow.cli._make_store", return_value=store):
+            run_command(wf, args)
+        out = capsys.readouterr().out
+        assert "Cancelled" in out
+
+    def test_cancel_multi_aborted_without_yes(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        wf = _make_simple_wf()
+        store = new_store(tmp_path)
+        store.insert_run("r1", "test", "", {})
+        store.insert_run("r2", "test", "", {})
+
+        from reflow.cli import parse_args, run_command
+
+        args = parse_args(wf, ["cancel", "r1", "r2", "--store-path", str(store.path)])
+        with (
+            patch("reflow.cli._make_store", return_value=store),
+            patch("builtins.input", return_value="n"),
+        ):
+            rc = run_command(wf, args)
+        assert rc == 1
+        out = capsys.readouterr().out
+        assert "Aborted" in out
+
+    def test_cancel_multi_run_eof_aborts(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+
+        from reflow import Workflow
+        from reflow.stores.sqlite import SqliteStore
+
+        wf = Workflow("wf")
+
+        @wf.job()
+        def task(x: Annotated[str, Param(help="X")]) -> str:
+            return x
+
+        store_path = str(tmp_path / "db.sqlite")
+        with SqliteStore(store_path) as st:
+            run1 = wf.run_local(run_dir=tmp_path / "r1", store=st, x="a")
+            run2 = wf.run_local(run_dir=tmp_path / "r2", store=st, x="b")
+
+        monkeypatch.setattr(
+            "builtins.input", lambda _: (_ for _ in ()).throw(EOFError())
+        )
+        args = parse_args(
+            wf,
+            [
+                "cancel",
+                run1.run_id,
+                run2.run_id,
+                "--store-path",
+                store_path,
+            ],
+        )
+        rc = run_command(wf, args)
+        assert rc == 1
+        assert "Aborted" in capsys.readouterr().out
+
+
+class TestForce:
+    """--force, --force-tasks, and task-local parameters."""
+
     @staticmethod
     def _make_wf() -> Workflow:
         wf = Workflow("force_test")
@@ -137,8 +790,7 @@ class TestCLIForceFlags:
         wf = self._make_wf()
         args = parse_args(
             wf,
-            ["submit", "--run-dir", "/tmp/r", "--x", "v",
-             "--force-tasks", "task_a"],
+            ["submit", "--run-dir", "/tmp/r", "--x", "v", "--force-tasks", "task_a"],
         )
         assert args.force_tasks == ["task_a"]
 
@@ -147,8 +799,16 @@ class TestCLIForceFlags:
         wf = self._make_wf()
         args = parse_args(
             wf,
-            ["submit", "--run-dir", "/tmp/r", "--x", "v",
-             "--force-tasks", "task_a", "task_b"],
+            [
+                "submit",
+                "--run-dir",
+                "/tmp/r",
+                "--x",
+                "v",
+                "--force-tasks",
+                "task_a",
+                "task_b",
+            ],
         )
         assert args.force_tasks == ["task_a", "task_b"]
 
@@ -174,8 +834,16 @@ class TestCLIForceFlags:
 
         args = parse_args(
             wf,
-            ["submit", "--run-dir", str(tmp_path / "r"), "--x", "v",
-             "--force", "--store-path", store_path],
+            [
+                "submit",
+                "--run-dir",
+                str(tmp_path / "r"),
+                "--x",
+                "v",
+                "--force",
+                "--store-path",
+                store_path,
+            ],
         )
         run_command(wf, args)
 
@@ -199,8 +867,17 @@ class TestCLIForceFlags:
 
         args = parse_args(
             wf,
-            ["submit", "--run-dir", str(tmp_path / "r"), "--x", "v",
-             "--force-tasks", "task_a", "--store-path", store_path],
+            [
+                "submit",
+                "--run-dir",
+                str(tmp_path / "r"),
+                "--x",
+                "v",
+                "--force-tasks",
+                "task_a",
+                "--store-path",
+                store_path,
+            ],
         )
         run_command(wf, args)
 
@@ -240,9 +917,18 @@ class TestCLIForceFlags:
 
         args = parse_args(
             wf,
-            ["submit", "--run-dir", str(tmp_path / "r"), "--x", "v",
-             "--force", "--force-tasks", "task_a",
-             "--store-path", store_path],
+            [
+                "submit",
+                "--run-dir",
+                str(tmp_path / "r"),
+                "--x",
+                "v",
+                "--force",
+                "--force-tasks",
+                "task_a",
+                "--store-path",
+                store_path,
+            ],
         )
         run_command(wf, args)
 
@@ -254,175 +940,45 @@ class TestCLIForceFlags:
         assert "force" not in params
         assert "force_tasks" not in params
 
+    def test_task_local_params_stored(self, tmp_path: Path) -> None:
+        """Task-local params (--task.param) are stored under __task_params__."""
+        from reflow import Config, Workflow
+        from reflow.stores.sqlite import SqliteStore
 
-class TestCLI:
-    @staticmethod
-    def _make_wf() -> Workflow:
-        wf = Workflow("cli_test")
+        # dry-run so submit_run does not call sbatch
+        wf = Workflow("wf", config=Config({"executor": {"mode": "dry-run"}}))
 
         @wf.job()
-        def prepare(
-            start: Annotated[str, Param(help="Start")],
-            model: Annotated[Literal["era5", "icon"], Param(help="Model")] = "era5",
-            run_dir: RunDir = RunDir(),
-        ) -> list[str]:
-            return []
-
-        @wf.array_job()
         def convert(
-            item: Annotated[str, Result(step="prepare")],
-            bucket: Annotated[str, Param(help="B")],
+            chunk_size: Annotated[int, Param(help="chunk", namespace="local")],
         ) -> str:
-            return item
+            return str(chunk_size)
 
-        return wf
-
-    def test_parser_builds(self) -> None:
-
-        assert build_parser(self._make_wf()).prog == "cli_test"
-
-    def test_submit_parses(self) -> None:
-
-        args = build_parser(self._make_wf()).parse_args(
+        store_path = str(tmp_path / "db.sqlite")
+        args = parse_args(
+            wf,
             [
                 "submit",
                 "--run-dir",
-                "/tmp",
-                "--start",
-                "2025-01-01",
-                "--bucket",
-                "b",
-                "--model",
-                "icon",
-            ]
-        )
-        assert args.start == "2025-01-01"
-        assert args.model == "icon"
-
-    def test_literal_choices_enforced(self) -> None:
-
-        with pytest.raises(SystemExit):
-            build_parser(self._make_wf()).parse_args(
-                [
-                    "submit",
-                    "--run-dir",
-                    "/tmp",
-                    "--start",
-                    "x",
-                    "--bucket",
-                    "b",
-                    "--model",
-                    "invalid",
-                ]
-            )
-
-    def test_hidden_commands(self) -> None:
-
-        wf = self._make_wf()
-        assert "dispatch" not in build_parser(wf).format_help()
-        args = parse_args(wf, ["dispatch", "--run-id", "x", "--run-dir", "/tmp"])
-        assert args._command == "dispatch"
-
-    def test_describe_command(self) -> None:
-
-        wf = self._make_wf()
-        args = parse_args(wf, ["describe"])
-        assert args._command == "describe"
-
-
-class TestCLIExtended:
-    @staticmethod
-    def _make_wf() -> Workflow:
-        wf = Workflow("cli_ext")
-
-        @wf.job()
-        def task_a(
-            x: Annotated[str, Param(help="X")],
-            run_dir: RunDir = RunDir(),
-        ) -> str:
-            return "ok"
-
-        return wf
-
-    def test_dag_command(self, capsys: pytest.CaptureFixture[str]) -> None:
-
-        wf = self._make_wf()
-        args = parse_args(wf, ["dag"])
-        rc = run_command(wf, args)
-        assert rc == 0
-        out = capsys.readouterr().out
-        assert "task_a" in out
-
-    def test_describe_command(self, capsys: pytest.CaptureFixture[str]) -> None:
-
-        wf = self._make_wf()
-        args = parse_args(wf, ["describe"])
-        rc = run_command(wf, args)
-        assert rc == 0
-        out = capsys.readouterr().out
-        manifest = json.loads(out)
-        assert manifest["name"] == "cli_ext"
-
-    def test_worker_parser_builds(self) -> None:
-
-        wf = self._make_wf()
-        args = parse_args(
-            wf,
-            [
-                "worker",
-                "--run-id",
-                "r1",
-                "--run-dir",
-                "/tmp",
-                "--task",
-                "task_a",
+                str(tmp_path / "r"),
+                "--store-path",
+                store_path,
+                "--convert-chunk-size",
+                "256",
             ],
         )
-        assert args._command == "worker"
-        assert args.task == "task_a"
-
-    def test_worker_parser_with_index(self) -> None:
-
-        wf = self._make_wf()
-        args = parse_args(
-            wf,
-            [
-                "worker",
-                "--run-id",
-                "r1",
-                "--run-dir",
-                "/tmp",
-                "--task",
-                "t",
-                "--index",
-                "3",
-            ],
-        )
-        assert args.index == 3
-
-    def test_dispatch_parser_with_verify(self) -> None:
-
-        wf = self._make_wf()
-        args = parse_args(
-            wf,
-            [
-                "dispatch",
-                "--run-id",
-                "r1",
-                "--run-dir",
-                "/tmp",
-                "--verify",
-            ],
-        )
-        assert args.verify is True
+        run_command(wf, args)
+        with SqliteStore(store_path) as st:
+            runs = st.list_runs()
+            assert runs
+            params = st.get_run_parameters(runs[0]["run_id"])
+        assert "__task_params__" in params
+        assert params["__task_params__"]["convert"]["chunk_size"] == 256
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# CLI: _resolve_run_dir, task-local params, retry/dispatch/worker commands
-# ═══════════════════════════════════════════════════════════════════════════
+class TestRunDir:
+    """Finding a run's directory."""
 
-
-class TestResolveRunDir:
     def _make_wf(self) -> Workflow:
 
         from reflow import Workflow
@@ -449,10 +1005,8 @@ class TestResolveRunDir:
         from unittest.mock import MagicMock
 
         from reflow.cli import _resolve_run_dir
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {"run_dir": str(tmp_path)})
 
         args = MagicMock()
@@ -477,10 +1031,8 @@ class TestResolveRunDir:
         from unittest.mock import MagicMock
 
         from reflow.cli import _resolve_run_dir
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {})  # no run_dir in params
 
         args = MagicMock()
@@ -491,259 +1043,13 @@ class TestResolveRunDir:
         st.close()
 
 
-class TestCLIRunCommands:
-    def _wf(self) -> Workflow:
+class TestDag:
+    """The dag command's formats."""
 
-        from reflow import Workflow
-
-        wf = Workflow("wf")
-
-        @wf.job()
-        def task(x: Annotated[str, Param(help="X")]) -> str:
-            return x
-
-        return wf
-
-    def test_retry_command(self, tmp_path: Path) -> None:
-        from reflow.cli import parse_args, run_command
-        from reflow.executors.util import CommandResult
-        from reflow.stores.sqlite import SqliteStore
-
-        wf = self._wf()
-        store_path = str(tmp_path / "db.sqlite")
-        with SqliteStore(store_path) as st:
-            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="v")
-            run_id = run.run_id
-            row = st.get_task_instance(run_id, "task", None)
-            st.update_task_failed(int(row["id"]), "simulated error")
-
-        # retry calls _submit_dispatch → sbatch; mock run_cmd to avoid it
-        fake_result = CommandResult(cmd=[], stdout="dry-run-job-1", stderr="", returncode=0)
-        with patch("reflow.executors.slurm.run_cmd", return_value=fake_result):
-            args = parse_args(wf, ["retry", run_id, "--store-path", store_path])
-            rc = run_command(wf, args)
-        assert rc == 0
-
-    def test_dispatch_command(self, tmp_path: Path) -> None:
-        from reflow.stores.sqlite import SqliteStore
-
-        wf = self._wf()
-        store_path = str(tmp_path / "db.sqlite")
-        with SqliteStore(store_path) as st:
-            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="v")
-            run_id = run.run_id
-
-        # dispatch is a hidden command; uses --run-id, resolves run_dir from store
-        args = parse_args(wf, [
-            "dispatch",
-            "--run-id", run_id,
-            "--store-path", store_path,
-        ])
-        rc = run_command(wf, args)
-        assert rc == 0
-
-    def test_worker_command(self, tmp_path: Path) -> None:
-        from reflow.stores.sqlite import SqliteStore
-
-        wf = self._wf()
-        store_path = str(tmp_path / "db.sqlite")
-        with SqliteStore(store_path) as st:
-            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="hi")
-            run_id = run.run_id
-
-        args = parse_args(wf, [
-            "worker",
-            "--run-id", run_id,
-            "--run-dir", str(tmp_path / "r"),
-            "--task", "task",
-            "--store-path", store_path,
-        ])
-        rc = run_command(wf, args)
-        assert rc == 0
-
-    def test_runs_command_empty(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-
-        wf = self._wf()
-        store_path = str(tmp_path / "db.sqlite")
-        args = parse_args(wf, ["runs", "--store-path", store_path])
-        rc = run_command(wf, args)
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "No runs found" in out
-
-
-class TestCLITaskLocalParams:
-    def test_task_local_params_stored(self, tmp_path: Path) -> None:
-        """Task-local params (--task.param) are stored under __task_params__."""
-        from reflow import Config, Workflow
-        from reflow.stores.sqlite import SqliteStore
-
-        # dry-run so submit_run does not call sbatch
-        wf = Workflow("wf", config=Config({"executor": {"mode": "dry-run"}}))
-
-        @wf.job()
-        def convert(
-            chunk_size: Annotated[int, Param(help="chunk", namespace="local")],
-        ) -> str:
-            return str(chunk_size)
-
-        store_path = str(tmp_path / "db.sqlite")
-        args = parse_args(wf, [
-            "submit",
-            "--run-dir", str(tmp_path / "r"),
-            "--store-path", store_path,
-            "--convert-chunk-size", "256",
-        ])
-        run_command(wf, args)
-        with SqliteStore(store_path) as st:
-            runs = st.list_runs()
-            assert runs
-            params = st.get_run_parameters(runs[0]["run_id"])
-        assert "__task_params__" in params
-        assert params["__task_params__"]["convert"]["chunk_size"] == 256
-
-
-class TestCLIRichImportFallback:
-    def test_arg_formatter_fallback(self) -> None:
-        """When rich_argparse is unavailable the plain HelpFormatter is used."""
-        import importlib
-        import sys
-
-        with patch.dict(sys.modules, {"rich_argparse": None}):
-            import reflow.cli as cli_mod
-            importlib.reload(cli_mod)
-            assert cli_mod.ArgFormatter is not None
-        importlib.reload(cli_mod)  # restore
-
-
-class TestCLIStatusTaskFilter:
-    def test_status_with_task_filter_shows_instances(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-
-        from reflow import Workflow
-        from reflow.stores.sqlite import SqliteStore
-
-        wf = Workflow("wf")
-
-        @wf.job()
-        def task(x: Annotated[str, Param(help="X")]) -> str:
-            return x
-
-        store_path = str(tmp_path / "db.sqlite")
-        with SqliteStore(store_path) as st:
-            run = wf.run_local(run_dir=tmp_path / "r", store=st, x="hello")
-            run_id = run.run_id
-
-        args = parse_args(wf, [
-            "status", run_id,
-            "--store-path", store_path,
-            "--task", "task",
-        ])
-        rc = run_command(wf, args)
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "task" in out
-
-
-class TestCLICancelAbort:
-    def test_cancel_multi_run_eof_aborts(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str]
-    ) -> None:
-
-        from reflow import Workflow
-        from reflow.stores.sqlite import SqliteStore
-
-        wf = Workflow("wf")
-
-        @wf.job()
-        def task(x: Annotated[str, Param(help="X")]) -> str:
-            return x
-
-        store_path = str(tmp_path / "db.sqlite")
-        with SqliteStore(store_path) as st:
-            run1 = wf.run_local(run_dir=tmp_path / "r1", store=st, x="a")
-            run2 = wf.run_local(run_dir=tmp_path / "r2", store=st, x="b")
-
-        monkeypatch.setattr("builtins.input", lambda _: (_ for _ in ()).throw(EOFError()))
-        args = parse_args(wf, [
-            "cancel", run1.run_id, run2.run_id,
-            "--store-path", store_path,
-        ])
-        rc = run_command(wf, args)
-        assert rc == 1
-        assert "Aborted" in capsys.readouterr().out
-
-
-class TestCLIMain:
-    def test_main_version_flag(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        from reflow.cli import main
-        monkeypatch.setattr("sys.argv", ["reflow", "--version"])
-        with pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 0
-        assert capsys.readouterr().out.strip().startswith("reflow")
-
-    def test_main_no_args_prints_message(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        from reflow.cli import main
-        monkeypatch.setattr("sys.argv", ["reflow"])
-        with pytest.raises(SystemExit) as exc_info:
-            main()
-        assert exc_info.value.code == 1
-        assert "not yet implemented" in capsys.readouterr().out
-
-    def test_parse_args_defaults_to_sys_argv(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-
-        from reflow import Workflow
-        wf = Workflow("wf")
-
-        @wf.job()
-        def task(x: Annotated[str, Param(help="X")]) -> str:
-            return x
-
-        monkeypatch.setattr("sys.argv", ["wf", "dag"])
-        args = parse_args(wf, None)
-        assert args._command == "dag"
-
-
-class TestCLIMethod:
-    def test_workflow_cli_method(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-
-        from reflow import Workflow
-        wf = Workflow("wf")
-
-        @wf.job()
-        def task(x: Annotated[str, Param(help="X")]) -> str:
-            return x
-
-        rc = wf.cli(["dag"])
-        out = capsys.readouterr().out
-        assert rc == 0
-        assert "task" in out or "wf" in out
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# dag command: --format {text,mermaid,dot,phart}
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-class TestCLIDagFormats:
     @staticmethod
     def _make_wf() -> Workflow:
         """A workflow with an array task and a multi-parent node, mirroring
-        the shape of a real conversion pipeline.
-        """
+        the shape of a real conversion pipeline."""
         wf = Workflow("dagfmt")
 
         @wf.job()
@@ -771,9 +1077,7 @@ class TestCLIDagFormats:
 
         return wf
 
-    def test_dag_default_is_text(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_dag_default_is_text(self, capsys: pytest.CaptureFixture[str]) -> None:
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
@@ -786,9 +1090,7 @@ class TestCLIDagFormats:
         assert "download_source [array]" in out
         assert "convert_source [array]  <- download_source, prepare_shared" in out
 
-    def test_dag_format_text_explicit(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_dag_format_text_explicit(self, capsys: pytest.CaptureFixture[str]) -> None:
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
@@ -797,9 +1099,7 @@ class TestCLIDagFormats:
         assert rc == 0
         assert "gather_sources" in out
 
-    def test_dag_format_mermaid(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_dag_format_mermaid(self, capsys: pytest.CaptureFixture[str]) -> None:
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
@@ -816,9 +1116,7 @@ class TestCLIDagFormats:
         assert "gather_sources --> download_source" in out
         assert "prepare_shared --> convert_source" in out
 
-    def test_dag_format_dot(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_dag_format_dot(self, capsys: pytest.CaptureFixture[str]) -> None:
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
@@ -875,9 +1173,7 @@ class TestCLIDagFormats:
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
-        rc = run_command(
-            wf, parse_args(wf, ["dag", "--format", "phart", "--ascii"])
-        )
+        rc = run_command(wf, parse_args(wf, ["dag", "--format", "phart", "--ascii"]))
         out = capsys.readouterr().out
         assert rc == 0
         # No Unicode downward arrow in ASCII mode
@@ -888,15 +1184,16 @@ class TestCLIDagFormats:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """When phart can't be imported, dag prints text to stdout and a hint
-        to stderr, still returning 0.
-        """
+        to stderr, still returning 0."""
         from reflow.cli import parse_args, run_command
 
         wf = self._make_wf()
 
-        real_import = __builtins__["__import__"] if isinstance(
-            __builtins__, dict
-        ) else __builtins__.__import__
+        real_import = (
+            __builtins__["__import__"]
+            if isinstance(__builtins__, dict)
+            else __builtins__.__import__
+        )
 
         def blocked_import(name, *a, **k):
             if name == "phart" or name.startswith("phart."):
@@ -923,9 +1220,11 @@ class TestCLIDagFormats:
 
         wf = self._make_wf()
 
-        real_import = __builtins__["__import__"] if isinstance(
-            __builtins__, dict
-        ) else __builtins__.__import__
+        real_import = (
+            __builtins__["__import__"]
+            if isinstance(__builtins__, dict)
+            else __builtins__.__import__
+        )
 
         def blocked_import(name, *a, **k):
             if name == "phart" or name.startswith("phart."):

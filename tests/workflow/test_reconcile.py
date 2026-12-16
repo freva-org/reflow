@@ -8,7 +8,6 @@ the reason (and can veto, e.g. for a requeued job).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -16,58 +15,14 @@ import pytest
 
 from reflow import Config, Result, Workflow
 from reflow._types import RunState, TaskState
-from reflow.executors import ElementState, Executor, JobResources, JobStates, JobStatus
+from reflow.executors import ElementState, JobResources, JobStates, JobStatus
 from reflow.results import write_result
 from reflow.stores.sqlite import SqliteStore
 from reflow.workflow import _reconcile
 
+from ..helpers import FakeExecutor, ended
 
-class FakeExecutor(Executor):
-    """Records submissions; plays a scheduler that knows nothing by default."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.submitted: list[tuple[str, JobResources, list[str]]] = []
-        self.states: dict[str, JobStates] = {}
-        self.status: dict[str, ElementState] = {}
-
-    def submit(self, resources: JobResources, command: list[str]) -> str:
-        job_id = f"J{len(self.submitted) + 1}"
-        self.submitted.append((job_id, resources, command))
-        return job_id
-
-    def cancel(self, job_id: str) -> None:
-        pass
-
-    def job_state(self, job_id: str) -> str | None:
-        return None
-
-    def job_states(self, job_id: str) -> JobStates:
-        return self.states.get(job_id, JobStates())
-
-    def job_status(self, job_id: str) -> ElementState:
-        return self.status.get(job_id, ElementState(JobStatus.UNKNOWN))
-
-    def task_jobs(self) -> list[str]:
-        return [j for j, res, _ in self.submitted if not res.job_name.endswith("dispatch")]
-
-    def last_after_ref(self) -> str | None:
-        """``--after-ref`` of the most recent dispatch job."""
-        for _, res, cmd in reversed(self.submitted):
-            if res.job_name.endswith("dispatch"):
-                return cmd[cmd.index("--after-ref") + 1] if "--after-ref" in cmd else None
-        return None
-
-
-def ended(reason: str) -> ElementState:
-    return ElementState(JobStatus.ENDED, reason)
-
-
-@pytest.fixture(autouse=True)
-def _isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setenv("REFLOW_RESULT_GRACE", "0")
-    yield
+pytestmark = pytest.mark.usefixtures("isolated_cache")
 
 
 def _workflow() -> Workflow:
@@ -103,7 +58,11 @@ class Harness:
         if after_ref == "queued":
             after_ref = self.exc.last_after_ref()
         self.wf.dispatch(
-            self.run_id, self.store, self.run_dir, executor=self.exc, after_ref=after_ref
+            self.run_id,
+            self.store,
+            self.run_dir,
+            executor=self.exc,
+            after_ref=after_ref,
         )
 
     def instance(self, task: str, index: int | None) -> dict[str, Any]:
@@ -162,7 +121,9 @@ def test_scheduler_reason_is_reported(tmp_path: Path) -> None:
     h.dispatch()
 
     assert "OUT_OF_MEMORY" in str(h.instance("process", 1)["error_text"])
-    assert "completed but wrote no result" in str(h.instance("process", 2)["error_text"])
+    assert "completed but wrote no result" in str(
+        h.instance("process", 2)["error_text"]
+    )
 
 
 def test_scheduler_can_veto_a_requeued_job(tmp_path: Path) -> None:
@@ -248,7 +209,9 @@ class TestRetry:
 def test_dispatch_job_ids_are_recorded(tmp_path: Path) -> None:
     h = Harness(tmp_path)
     h.start_array()
-    dispatch_jobs = [j for j, r, _ in h.exc.submitted if r.job_name.endswith("dispatch")]
+    dispatch_jobs = [
+        j for j, r, _ in h.exc.submitted if r.job_name.endswith("dispatch")
+    ]
     assert h.store.list_jobs(h.run_id, "dispatch") == dispatch_jobs
     assert len(dispatch_jobs) == 3  # submit, after source, after the array
 

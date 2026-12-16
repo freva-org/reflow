@@ -1,18 +1,59 @@
-"""test_store.py - refactored reflow tests."""
+"""The SQLite store: runs, tasks, instances, records, locking."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Annotated
+from unittest.mock import patch
 
 import pytest
 
 from reflow import (
+    Param,
+    Result,
+    RunDir,
     RunState,
     TaskState,
+    Workflow,
 )
 from reflow.stores.records import RunRecord, TaskInstanceRecord, TaskSpecRecord
 from reflow.stores.sqlite import SqliteStore
+
+from .helpers import new_store, task_states
+
+
+def _make_simple_wf(name: str = "test") -> Workflow:
+    wf = Workflow(name)
+
+    @wf.job()
+    def step_a(
+        x: Annotated[str, Param(help="input")],
+        run_dir: RunDir = RunDir(),
+    ) -> str:
+        return x.upper()
+
+    return wf
+
+
+def _make_array_wf() -> Workflow:
+    wf = Workflow("arraywf")
+
+    @wf.job()
+    def produce(
+        x: Annotated[str, Param(help="input")],
+        run_dir: RunDir = RunDir(),
+    ) -> list[str]:
+        return [f"{x}_{i}" for i in range(5)]
+
+    @wf.job(array=True)
+    def consume(
+        item: Annotated[str, Result(step="produce")],
+        run_dir: RunDir = RunDir(),
+    ) -> str:
+        return item.upper()
+
+    return wf
 
 
 def _seed(tmp_path: Path, n: int, task: str = "conv") -> SqliteStore:
@@ -24,13 +65,6 @@ def _seed(tmp_path: Path, n: int, task: str = "conv") -> SqliteStore:
     return store
 
 
-def _states(store: SqliteStore, task: str = "conv") -> dict:
-    return {
-        int(r["array_index"]): r["state"]
-        for r in store.list_task_instances("r1", task_name=task)
-    }
-
-
 def _job_ids(store: SqliteStore, task: str = "conv") -> dict:
     return {
         int(r["array_index"]): r.get("job_id")
@@ -38,12 +72,9 @@ def _job_ids(store: SqliteStore, task: str = "conv") -> dict:
     }
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# _types.py
-# ═══════════════════════════════════════════════════════════════════════════
-
-
 class TestSqliteStore:
+    """Runs, task specs and instances, outputs."""
+
     def test_roundtrip(self, tmp_path: Path) -> None:
         store = SqliteStore.for_run_dir(tmp_path)
         store.init()
@@ -124,8 +155,6 @@ class TestSqliteStore:
         store.mark_for_retry(iid)
         assert store.get_task_instance("r1", "t", None)["state"] == "RETRYING"
 
-
-class TestSqliteStoreExtended:
     def test_default_path(self) -> None:
         p = SqliteStore.default_path()
         assert p.name == "manifest.db"
@@ -283,9 +312,99 @@ class TestSqliteStoreExtended:
         recs = store.list_run_records()
         assert len(recs) == 2
 
+    def test_get_task_instance_missing_returns_none(self, tmp_path: Path) -> None:
+        """get_task_instance returns None for a non-existent task."""
 
-class TestRunRecord:
-    def test_to_public_dict(self) -> None:
+        st = new_store(tmp_path)
+        st.insert_run("r1", "wf", "u", {})
+        result = st.get_task_instance("r1", "nonexistent", None)
+        assert result is None
+        st.close()
+
+    def test_get_singleton_output_missing_returns_none(self, tmp_path: Path) -> None:
+        """get_singleton_output returns None when task has no record."""
+
+        st = new_store(tmp_path)
+        st.insert_run("r1", "wf", "u", {})
+        result = st.get_singleton_output("r1", "missing_task")
+        assert result is None
+        st.close()
+
+    def test_dependency_is_satisfied_returns_false_with_failed(
+        self, tmp_path: Path
+    ) -> None:
+        """dependency_is_satisfied returns False when task has FAILED instances."""
+        from reflow._types import TaskState
+
+        st = new_store(tmp_path)
+        st.insert_run("r1", "wf", "u", {})
+        st.insert_task_instance("r1", "task", None, TaskState.FAILED, {})
+        assert st.dependency_is_satisfied("r1", "task") is False
+        st.close()
+
+
+class TestListRuns:
+    """Listing runs: limits, states, time windows."""
+
+    def test_limit(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        for i in range(10):
+            store.insert_run(f"run-{i:02d}", "wf", "", {})
+        rows = store.list_runs(limit=3)
+        assert len(rows) == 3
+
+    def test_limit_none_returns_all(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        for i in range(5):
+            store.insert_run(f"run-{i}", "wf", "", {})
+        rows = store.list_runs(limit=None)
+        assert len(rows) == 5
+
+    def test_status_filter(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        store.insert_run("r1", "wf", "", {})
+        store.insert_run("r2", "wf", "", {})
+        store.update_run_status("r1", RunState.FAILED)
+        rows = store.list_runs(status="FAILED")
+        assert len(rows) == 1
+        assert rows[0]["run_id"] == "r1"
+
+    def test_since_filter(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        store.insert_run("old", "wf", "", {})
+        # All runs are created "now", so filtering with a past date returns all
+        rows = store.list_runs(since="2000-01-01T00:00:00")
+        assert len(rows) >= 1
+
+    def test_until_filter(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        store.insert_run("r1", "wf", "", {})
+        # Until a date far in the past should return nothing
+        rows = store.list_runs(until="2000-01-01T00:00:00")
+        assert len(rows) == 0
+
+    def test_combined_filters(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        store.insert_run("r1", "wf", "", {})
+        store.insert_run("r2", "wf", "", {})
+        store.update_run_status("r1", RunState.CANCELLED)
+        rows = store.list_runs(status="RUNNING", limit=10)
+        assert all(r["status"] == "RUNNING" for r in rows)
+
+    def test_graph_name_plus_limit(self, tmp_path: Path) -> None:
+        store = new_store(tmp_path)
+        for i in range(5):
+            store.insert_run(f"a-{i}", "alpha", "", {})
+            store.insert_run(f"b-{i}", "beta", "", {})
+        rows = store.list_runs(graph_name="alpha", limit=2)
+        assert len(rows) == 2
+        assert all(r["graph_name"] == "alpha" for r in rows)
+
+
+class TestRecords:
+    """The typed records the store returns."""
+
+    def test_run_to_public_dict(self) -> None:
         r = RunRecord(
             run_id="r1",
             graph_name="test",
@@ -299,9 +418,7 @@ class TestRunRecord:
         assert d["status"] == "RUNNING"
         assert isinstance(d["created_at"], str)
 
-
-class TestTaskInstanceRecord:
-    def test_to_public_dict(self) -> None:
+    def test_task_instance_to_public_dict(self) -> None:
         r = TaskInstanceRecord(
             id=1,
             run_id="r1",
@@ -323,8 +440,6 @@ class TestTaskInstanceRecord:
         assert d["job_id"] == "12345"
         assert d["output"] == "result"
 
-
-class TestTaskSpecRecord:
     def test_fields(self) -> None:
         r = TaskSpecRecord(
             run_id="r1",
@@ -337,33 +452,24 @@ class TestTaskSpecRecord:
         assert not r.is_array
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# _retry_on_locked decorator
-# ═══════════════════════════════════════════════════════════════════════════
+class TestLocking:
+    """Retrying while the database is locked, and read-only stores."""
 
-
-class TestRetryOnLocked:
     def test_non_lock_error_raises_immediately(self, tmp_path: Path) -> None:
         """OperationalError not about locking propagates without retry."""
         import sqlite3
 
-        from reflow.stores.sqlite import SqliteStore
-
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         with pytest.raises(sqlite3.OperationalError):
             st.conn.execute("SELECT * FROM nonexistent_table_xyz").fetchall()
 
     def test_retry_on_busy_eventually_succeeds(self, tmp_path: Path) -> None:
         """_retry_on_locked retries on lock errors and ultimately succeeds."""
         import sqlite3
-        from unittest.mock import patch
 
         from reflow._types import RunState
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {})
 
         # Patch update_run_status itself to raise once then delegate to real impl.
@@ -396,8 +502,7 @@ class TestRetryOnLocked:
         from reflow.stores.sqlite import SqliteStore
 
         # First create and populate
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {})
         st.close()
 
@@ -412,38 +517,29 @@ class TestRetryOnLocked:
         self, tmp_path: Path
     ) -> None:
         """find_cached returns None when identity is not in the store."""
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         result = st.find_cached("nonexistent_task", "deadbeef")
         assert result is None
         st.close()
 
     def test_dependency_is_satisfied_no_instances(self, tmp_path: Path) -> None:
         """dependency_is_satisfied returns False when there are no instances."""
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {})
         assert st.dependency_is_satisfied("r1", "nonexistent") is False
         st.close()
 
-
-class TestRetryOnLockedWarningPath:
     def test_locked_warning_logged_and_retried(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         import logging
         import sqlite3
-        from unittest.mock import patch
 
         from reflow._types import RunState
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {})
 
         original = type(st).update_run_status
@@ -470,7 +566,7 @@ class TestRetryOnLockedWarningPath:
     def test_wal_fallback_on_wal_pragma_error(self, tmp_path: Path) -> None:
         """Lines 137-141: WAL pragma fails, DELETE fallback is attempted."""
         import sqlite3
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import MagicMock
 
         from reflow.stores.sqlite import SqliteStore
 
@@ -505,22 +601,14 @@ class TestRetryOnLockedWarningPath:
         assert any("WAL" in sql for sql in executed_sqls)
         assert any("DELETE" in sql for sql in executed_sqls)
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Remaining sqlite.py gaps
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-class TestSqliteRemainingGaps:
     def test_retry_raises_on_max_retries(self, tmp_path: Path) -> None:
         """_retry_on_locked re-raises after exhausting all retries and sleeps
         (_MAX_RETRIES - 1) times in between.
         """
         import sqlite3
-        from unittest.mock import patch
 
         from reflow._types import RunState
-        from reflow.stores.sqlite import _MAX_RETRIES, SqliteStore
+        from reflow.stores.sqlite import _MAX_RETRIES
 
         # A Connection subclass whose execute can be overridden (the base
         # sqlite3.Connection.execute is a read-only C slot).
@@ -538,8 +626,7 @@ class TestSqliteRemainingGaps:
 
         sleep_calls: list[float] = []
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
+        st = new_store(tmp_path)
         st.insert_run("r1", "wf", "u", {})
 
         # Re-open the connection through the patched connect so that the
@@ -557,54 +644,20 @@ class TestSqliteRemainingGaps:
         assert len(sleep_calls) == _MAX_RETRIES - 1
         st.close()
 
-    def test_get_task_instance_missing_returns_none(self, tmp_path: Path) -> None:
-        """get_task_instance returns None for a non-existent task."""
-        from reflow.stores.sqlite import SqliteStore
 
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
-        st.insert_run("r1", "wf", "u", {})
-        result = st.get_task_instance("r1", "nonexistent", None)
-        assert result is None
-        st.close()
+class TestSubmittedIndices:
+    """Marking the instances of one submission wave."""
 
-    def test_get_singleton_output_missing_returns_none(self, tmp_path: Path) -> None:
-        """get_singleton_output returns None when task has no record."""
-        from reflow.stores.sqlite import SqliteStore
-
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
-        st.insert_run("r1", "wf", "u", {})
-        result = st.get_singleton_output("r1", "missing_task")
-        assert result is None
-        st.close()
-
-    def test_dependency_is_satisfied_returns_false_with_failed(
-        self, tmp_path: Path
-    ) -> None:
-        """dependency_is_satisfied returns False when task has FAILED instances."""
-        from reflow._types import TaskState
-        from reflow.stores.sqlite import SqliteStore
-
-        st = SqliteStore(str(tmp_path / "db.sqlite"))
-        st.init()
-        st.insert_run("r1", "wf", "u", {})
-        st.insert_task_instance("r1", "task", None, TaskState.FAILED, {})
-        assert st.dependency_is_satisfied("r1", "task") is False
-        st.close()
-
-
-class TestUpdateTaskSubmittedIndices:
     def test_none_marks_all_instances(self, tmp_path: Path) -> None:
         store = _seed(tmp_path, 3)
         store.update_task_submitted("r1", "conv", "jobAll")
-        assert set(_states(store).values()) == {"SUBMITTED"}
+        assert set(task_states(store, "r1", "conv").values()) == {"SUBMITTED"}
         assert set(_job_ids(store).values()) == {"jobAll"}
 
     def test_subset_marks_only_that_wave(self, tmp_path: Path) -> None:
         store = _seed(tmp_path, 4)
         store.update_task_submitted("r1", "conv", "jobW1", indices=[0, 1])
-        states = _states(store)
+        states = task_states(store, "r1", "conv")
         assert states[0] == states[1] == "SUBMITTED"
         assert states[2] == states[3] == "PENDING"
         job_ids = _job_ids(store)
@@ -621,7 +674,7 @@ class TestUpdateTaskSubmittedIndices:
     def test_empty_indices_is_noop(self, tmp_path: Path) -> None:
         store = _seed(tmp_path, 2)
         store.update_task_submitted("r1", "conv", "x", indices=[])
-        assert set(_states(store).values()) == {"PENDING"}
+        assert set(task_states(store, "r1", "conv").values()) == {"PENDING"}
 
     def test_singleton_none_index(self, tmp_path: Path) -> None:
         store = SqliteStore.for_run_dir(tmp_path)
@@ -638,21 +691,23 @@ class TestUpdateTaskSubmittedIndices:
         # flip index 1 to RETRYING; update_task_submitted should include it
         store.mark_for_retry(int(store.get_task_instance("r1", "conv", 1)["id"]))
         store.update_task_submitted("r1", "conv", "jobR")
-        assert set(_states(store).values()) == {"SUBMITTED"}
+        assert set(task_states(store, "r1", "conv").values()) == {"SUBMITTED"}
 
 
-class TestFailPendingTasks:
+class TestFailPending:
+    """Failing instances that were never submitted."""
+
     def test_fail_all_pending(self, tmp_path: Path) -> None:
         store = _seed(tmp_path, 3)
         n = store.fail_pending_tasks("r1", "conv", "rejected")
         assert n == 3
-        assert set(_states(store).values()) == {"FAILED"}
+        assert set(task_states(store, "r1", "conv").values()) == {"FAILED"}
 
     def test_fail_only_subset(self, tmp_path: Path) -> None:
         store = _seed(tmp_path, 4)
         n = store.fail_pending_tasks("r1", "conv", "rejected", indices=[0, 2])
         assert n == 2
-        states = _states(store)
+        states = task_states(store, "r1", "conv")
         assert states[0] == states[2] == "FAILED"
         assert states[1] == states[3] == "PENDING"
 
@@ -670,7 +725,7 @@ class TestFailPendingTasks:
         store.update_task_running(iid)
         store.insert_task_instance("r1", "conv", 1, TaskState.PENDING, {})
         n = store.fail_pending_tasks("r1", "conv", "rejected")
-        states = _states(store)
+        states = task_states(store, "r1", "conv")
         assert states[0] == "RUNNING"  # not touched
         assert states[1] == "FAILED"
         assert n == 1
@@ -681,9 +736,68 @@ class TestFailPendingTasks:
         store.update_task_submitted("r1", "conv", "job1")
         n = store.fail_pending_tasks("r1", "conv", "whole submission rejected")
         assert n == 2
-        assert set(_states(store).values()) == {"FAILED"}
+        assert set(task_states(store, "r1", "conv").values()) == {"FAILED"}
 
     def test_empty_indices_returns_zero(self, tmp_path: Path) -> None:
         store = _seed(tmp_path, 2)
         assert store.fail_pending_tasks("r1", "conv", "x", indices=[]) == 0
-        assert set(_states(store).values()) == {"PENDING"}
+        assert set(task_states(store, "r1", "conv").values()) == {"PENDING"}
+
+
+class TestEdges:
+    """Empty requests, and claims that fail half way."""
+
+    def test_nothing_to_record_or_claim(self, store: SqliteStore) -> None:
+        store.insert_run("r1", "g", "u", {})
+        store.record_jobs("r1", [], "task")
+        store.update_task_submitted_each("r1", "t", {})
+        assert store.claim_resources("r1", {}, {"pid": 1}) == {}
+        assert store.get_task_spec_record("r1", "nope") is None
+
+    def test_a_claim_commits_an_open_transaction_first(
+        self, store: SqliteStore
+    ) -> None:
+        store.insert_run("r1", "g", "u", {})
+        store.conn.execute("UPDATE runs SET user_id = 'v' WHERE run_id = 'r1'")
+        assert store.conn.in_transaction
+        assert store.claim_resources("r1", {"k": "k"}, {"pid": 1, "host": "h"}) == {}
+        assert store.get_run("r1")["user_id"] == "v"
+
+    def test_a_failed_claim_is_rolled_back(self, store: SqliteStore) -> None:
+        store.insert_run("r1", "g", "u", {})
+        with (
+            patch("reflow.stores.sqlite._utcnow", side_effect=KeyboardInterrupt),
+            pytest.raises(KeyboardInterrupt),
+        ):
+            store.claim_resources("r1", {"k": "k"}, {"pid": 1, "host": "h"})
+        assert not store.conn.in_transaction
+
+    def test_a_database_that_refuses_both_journal_modes(self, tmp_path: Path) -> None:
+        import sqlite3
+
+        real = sqlite3.connect
+
+        class Refusing:
+            def __init__(self, conn: sqlite3.Connection) -> None:
+                object.__setattr__(self, "_conn", conn)
+
+            def __setattr__(self, name: str, value: object) -> None:
+                setattr(self._conn, name, value)
+
+            def execute(self, sql: str, *args: object) -> object:
+                if sql.startswith("PRAGMA journal_mode"):
+                    raise sqlite3.OperationalError("locked")
+                return self._conn.execute(sql, *args)
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(self._conn, name)
+
+        with patch(
+            "reflow.stores.sqlite.sqlite3.connect",
+            side_effect=lambda *a, **k: Refusing(real(*a, **k)),
+        ):
+            store = SqliteStore(str(tmp_path / "db.sqlite"))
+            store.init()
+            store.insert_run("r1", "g", "u", {})
+        assert store.get_run("r1") is not None
+        store.close()
